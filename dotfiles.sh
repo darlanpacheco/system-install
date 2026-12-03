@@ -6,6 +6,7 @@ userhome="/home/$(whoami)"
 config="${userhome}"/.config
 var="${userhome}"/.var
 font="JetBrains Mono"
+theme="adw-gtk3-dark"
 
 tee "${userhome}"/.bashrc >/dev/null <<EOF
 alias c="clear"
@@ -46,7 +47,7 @@ export XDG_SESSION_DESKTOP=Hyprland
 export XDG_SESSION_TYPE=wayland
 export XDG_BACKEND=wayland
 export GDK_BACKEND=wayland
-export GTK_THEME=adw-gtk3-dark
+export GTK_THEME=${theme}
 export QT_QPA_PLATFORM=wayland
 export QT_QPA_PLATFORMTHEME=gtk3
 EOF
@@ -78,7 +79,7 @@ tee "${config}"/gtk-3.0/settings.ini >/dev/null <<EOF
 gtk-application-prefer-dark-theme=true
 gtk-font-name=${font} 12
 gtk-icon-theme-name=Papirus
-gtk-theme-name=adw-gtk3-dark
+gtk-theme-name=${theme}
 EOF
 mkdir -p "${config}"/gtk-4.0
 tee "${config}"/gtk-4.0/settings.ini >/dev/null <<EOF
@@ -86,7 +87,7 @@ tee "${config}"/gtk-4.0/settings.ini >/dev/null <<EOF
 gtk-application-prefer-dark-theme=true
 gtk-font-name=${font}, 12
 gtk-icon-theme-name=Papirus
-gtk-theme-name=adw-gtk3-dark
+gtk-theme-name=${theme}
 EOF
 
 mkdir -p "${config}"/hypr
@@ -95,8 +96,8 @@ hl.on("hyprland.start", function()
 	hl.exec_cmd("gammastep -O 2560k")
 	hl.exec_cmd("alacritty --class dbar -e dbar")
 	hl.exec_cmd('gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"')
-	hl.exec_cmd('gsettings set org.gnome.desktop.interface gtk-theme "adw-gtk3-dark"')
-	hl.exec_cmd('gsettings set org.gnome.desktop.interface font-name "JetBrains Mono 12"')
+	hl.exec_cmd('gsettings set org.gnome.desktop.interface gtk-theme "${theme}"')
+        hl.exec_cmd("gsettings set org.gnome.desktop.interface font-name \"${font} 12\"")
 	hl.exec_cmd('gsettings set org.gnome.desktop.interface icon-theme "Papirus"')
 end)
 

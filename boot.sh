@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 
 userhome="/home/$(whoami)"
+theme="adw-gtk3-dark"
 
 sudo systemctl enable --now NetworkManager
 
@@ -84,7 +85,7 @@ sudo systemctl enable --now sshd
 
 mkdir -p "${userhome}/Desktop" "${userhome}/Documents" "${userhome}/Downloads" "${userhome}/Music" "${userhome}/Videos"
 
-flatpak override --user --env=GTK_THEME=adw-gtk3-dark
+flatpak override --user --env=GTK_THEME=${theme}
 flatpak override --user --env=GTK_FONT_NAME="JetBrains Mono 12"
 
 ./dotfiles.sh
