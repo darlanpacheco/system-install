@@ -6,11 +6,12 @@ read -r -p "password: " password
 read -r -p "root password: " password_root
 read -r -p "name: " name
 read -r -p "email: " email
+read -r -p "gpu: " gpu
 
 if [[ "${device}" =~ [0-9]$ ]]; then
-  part_prefix="p"
+	part_prefix="p"
 else
-  part_prefix=""
+	part_prefix=""
 fi
 
 swap_partition="${device}${part_prefix}1"
@@ -44,12 +45,13 @@ echo "${password}" >/mnt/softwares/password
 echo "${password_root}" >/mnt/softwares/password_root
 echo "${name}" >/mnt/softwares/name
 echo "${email}" >/mnt/softwares/email
+echo "${gpu}" >/mnt/softwares/gpu
 
 for file in ./bin/*; do
-  filename=$(basename "${file}")
-  target="${filename%.*}"
+	filename=$(basename "${file}")
+	target="${filename%.*}"
 
-  cp -r "${file}" "/mnt/usr/bin/${target}"
+	cp -r "${file}" "/mnt/usr/bin/${target}"
 done
 cp -r ./chroot.sh /mnt/softwares
 cp -r ./boot.sh /mnt/softwares

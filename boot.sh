@@ -2,13 +2,23 @@
 
 userhome="/home/$(whoami)"
 theme="adw-gtk3-dark"
+gpu=$(cat /softwares/gpu)
 
 sudo systemctl enable --now NetworkManager
 
-sudo pacman -S --needed nvidia-open-lts \
-	nvidia-open \
-	nvidia-utils \
-	pipewire \
+if [[ "${gpu}" == "nvidia" ]]; then
+	sudo pacman -S --needed nvidia-open-lts \
+		nvidia-open \
+		nvidia-utils
+elif [[ "${gpu}" == "amd" ]]; then
+	sudo pacman -S --needed mesa \
+		vulkan-radeon
+elif [[ "${gpu}" == "intel" ]]; then
+	sudo pacman -S --needed mesa \
+		vulkan-intel
+fi
+
+sudo pacman -S --needed pipewire \
 	pipewire-pulse \
 	pipewire-jack
 
