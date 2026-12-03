@@ -158,7 +158,7 @@ hl.bind("SUPER + T", hl.dsp.window.float({ action = "toggle" }))
 
 hl.bind("SUPER + Return", hl.dsp.exec_cmd("alacritty"))
 hl.bind("SUPER + R", hl.dsp.exec_cmd("alacritty --class dmenu -e dmenu"))
-hl.bind("SUPER + P", hl.dsp.exec_cmd('grim -g "$(slurp)" - | wl-copy'))
+hl.bind("SUPER + P", hl.dsp.exec_cmd('grim -g "\$(slurp)" - | wl-copy'))
 
 hl.bind("SUPER + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind("SUPER + Q", hl.dsp.window.close())
@@ -244,11 +244,13 @@ family = "${font}"
 style = "Italic"
 EOF
 
-tee "${userhome}"/.gitconfig >/dev/null <<EOF
+if [[ -n "${name}" ]]; then
+	tee "${userhome}"/.gitconfig >/dev/null <<EOF
 [user]
   name = ${name}
   email = ${email}
 EOF
+fi
 
 mkdir -p "${config}"/nvim/lua/plugins
 tee "${config}"/nvim/init.lua >/dev/null <<EOF

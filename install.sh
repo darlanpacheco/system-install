@@ -4,9 +4,13 @@ read -r -p "device: " device
 read -r -p "username: " username
 read -r -p "password: " password
 read -r -p "root password: " password_root
-read -r -p "name: " name
-read -r -p "email: " email
 read -r -p "template: " template
+
+if [[ "${template}" != "console" ]]; then
+	read -r -p "name: " name
+	read -r -p "email: " email
+fi
+
 read -r -p "gpu: " gpu
 
 if [[ "${device}" =~ [0-9]$ ]]; then
