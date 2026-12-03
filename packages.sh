@@ -1,0 +1,86 @@
+desktop_pacman=(
+	hyprland
+	alacritty
+	pipewire
+	pipewire-pulse
+	pipewire-jack
+	flatpak
+	xdg-desktop-portal
+	xdg-desktop-portal-hyprland
+	hyprpicker
+	wine
+	wine-mono
+	proton-vpn-cli
+	inkscape
+	gimp
+	blender
+	obs-studio
+	lmms
+	audacity
+	libreoffice-fresh
+	adw-gtk-theme
+	breeze5
+	noto-fonts
+	noto-fonts-cjk
+	ttf-jetbrains-mono
+	ttf-jetbrains-mono-nerd
+)
+phone_pacman=("${desktop_pacman[@]}")
+console_pacman=(
+	hyprland
+	alacritty
+)
+
+desktop_nix=(
+	lm_sensors
+	pulsemixer
+	btrfs-progs
+	dosfstools
+	openssh
+	gammastep
+	slurp
+	grim
+	rclone
+	rsync
+	trash-cli
+	wl-clipboard
+	_7zz
+	ffmpeg_7
+	fastfetch
+	nmap
+	chafa
+	mpv
+	git
+	neovim
+	zig
+	zls
+	bash-language-server
+	shfmt
+	lua-language-server
+	black
+	stylua
+	nodejs_20
+	vscode-langservers-extracted
+	typescript-language-server
+	tailwindcss-language-server
+	prettier
+)
+phone_nix=("${desktop_nix[@]}")
+console_nix=()
+
+desktop_flatpak=(
+	org.mozilla.firefox
+	org.chromium.Chromium
+	org.gnome.Boxes
+	org.libretro.RetroArch
+	com.valvesoftware.Steam
+	com.heroicgameslauncher.hgl
+)
+phone_flatpak=("${desktop_flatpak[@]}")
+console_flatpak=()
+
+desktop_services=(
+	sshd
+)
+phone_services=("${desktop_services[@]}")
+console_services=()

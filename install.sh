@@ -6,6 +6,7 @@ read -r -p "password: " password
 read -r -p "root password: " password_root
 read -r -p "name: " name
 read -r -p "email: " email
+read -r -p "template: " template
 read -r -p "gpu: " gpu
 
 if [[ "${device}" =~ [0-9]$ ]]; then
@@ -45,6 +46,7 @@ echo "${password}" >/mnt/softwares/password
 echo "${password_root}" >/mnt/softwares/password_root
 echo "${name}" >/mnt/softwares/name
 echo "${email}" >/mnt/softwares/email
+echo "${template}" >/mnt/softwares/template
 echo "${gpu}" >/mnt/softwares/gpu
 
 for file in ./bin/*; do
@@ -56,5 +58,6 @@ done
 cp -r ./chroot.sh /mnt/softwares
 cp -r ./boot.sh /mnt/softwares
 cp -r ./dotfiles.sh /mnt/softwares
+cp -r ./packages.sh /mnt/softwares
 
 arch-chroot /mnt /softwares/chroot.sh

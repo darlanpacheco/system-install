@@ -90,15 +90,35 @@ gtk-icon-theme-name=Papirus
 gtk-theme-name=${theme}
 EOF
 
+mkdir -p "${config}"/systemd/user
+tee "${config}"/startup.sh >/dev/null <<EOF
+#!/usr/bin/env bash
+
+gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"
+gsettings set org.gnome.desktop.interface gtk-theme "${theme}"
+gsettings set org.gnome.desktop.interface font-name "${font} 12"
+gsettings set org.gnome.desktop.interface icon-theme "Papirus"
+EOF
+chmod +x "${config}"/startup.sh
+
+tee "${config}"/systemd/user/startup.service >/dev/null <<EOF
+[Unit]
+Description=Startup settings
+
+[Service]
+Type=oneshot
+ExecStart=${config}/startup.sh
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user enable startup.service
+
 mkdir -p "${config}"/hypr
 tee "${config}"/hypr/hyprland.lua >/dev/null <<EOF
 hl.on("hyprland.start", function()
 	hl.exec_cmd("gammastep -O 2560k")
 	hl.exec_cmd("alacritty --class dbar -e dbar")
-	hl.exec_cmd('gsettings set org.gnome.desktop.interface color-scheme "prefer-dark"')
-	hl.exec_cmd('gsettings set org.gnome.desktop.interface gtk-theme "${theme}"')
-        hl.exec_cmd("gsettings set org.gnome.desktop.interface font-name \"${font} 12\"")
-	hl.exec_cmd('gsettings set org.gnome.desktop.interface icon-theme "Papirus"')
 end)
 
 hl.monitor({
