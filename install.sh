@@ -56,6 +56,13 @@ for file in ./bin/*; do
 	filename=$(basename "${file}")
 	target="${filename%.*}"
 
+	# docs não são instalados; ui.py é biblioteca (importada pelos outros), fica com a extensão
+	[[ "${filename}" == *.md ]] && continue
+	if [[ "${filename}" == "ui.py" ]]; then
+		cp "${file}" /mnt/usr/bin/ui.py
+		continue
+	fi
+
 	cp -r "${file}" "/mnt/usr/bin/${target}"
 done
 cp -r ./chroot.sh /mnt/softwares
