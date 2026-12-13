@@ -72,15 +72,21 @@ desktop_flatpak=(
 	org.mozilla.firefox
 	org.chromium.Chromium
 	org.gnome.Boxes
-	org.libretro.RetroArch
 	com.valvesoftware.Steam
 	com.heroicgameslauncher.hgl
 )
 phone_flatpak=("${desktop_flatpak[@]}")
 console_flatpak=()
 
-desktop_services=(
+desktop_services_now=(
+	NetworkManager
 	sshd
 )
-phone_services=("${desktop_services[@]}")
-console_services=()
+phone_services_now=("${desktop_services_now[@]}")
+console_services_now=(NetworkManager)
+
+desktop_services_user=(
+	startup.service
+)
+phone_services_user=("${desktop_services_user[@]}")
+console_services_user=()

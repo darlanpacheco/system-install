@@ -1,25 +1,5 @@
 #!/usr/bin/env python3
 
-# Shared UI library for the bin/ scripts (dtop, dmenu, dranger, deditor, dbar...).
-# Any script that draws to the screen uses this instead of talking to curses directly.
-#
-# Minimal usage:
-#
-#     import ui
-#
-#     def main(c):                       # c is a ui.Canvas
-#         while True:
-#             c.clear()
-#             c.box(0, 0, *c.size(), title="example")
-#             c.put(1, 2, "hello", ui.style(ui.GREEN, ui.BOLD))
-#             c.refresh()
-#             if c.key() in ("q", "esc"):
-#                 return
-#
-#     ui.run(main)
-#
-# Keys arrive already normalized (see Canvas.key). install.sh copies this file
-# as /usr/bin/ui.py, next to the other commands.
 
 import contextlib
 import curses
@@ -27,9 +7,8 @@ import os
 import sys
 import time
 
-# ---------- theme ----------
 GREEN, YELLOW, RED, CYAN, BLUE, MAGENTA, GRAY, SELECTED, CURSORLINE = 1, 2, 3, 4, 5, 6, 7, 8, 9
-ACCENT = CYAN  # default color for borders and highlights
+ACCENT = CYAN
 
 BOLD = curses.A_BOLD
 DIM = curses.A_DIM
@@ -62,7 +41,6 @@ _NAMED = {
 
 
 def style(pair=0, *flags):
-    """style(GREEN, BOLD) -> ready-made attribute for Canvas.put."""
     attr = curses.color_pair(pair)
     for f in flags:
         attr |= f
@@ -70,7 +48,6 @@ def style(pair=0, *flags):
 
 
 def usage_color(pct):
-    """Traffic-light color for a percentage."""
     return GREEN if pct < 50 else YELLOW if pct < 80 else RED
 
 
@@ -78,7 +55,6 @@ def temp_color(t):
     return GREEN if t < 60 else YELLOW if t < 80 else RED
 
 
-# ---------- formatting ----------
 def human(n, rate=False):
     units = ["B", "KiB", "MiB", "GiB", "TiB"]
     n = float(n)
@@ -101,7 +77,6 @@ def clip(text, width):
 
 
 def fuzzy(entries, query):
-    """Filter and rank entries (list of str) by subsequence match. Returns indexes."""
     if not query:
         return list(range(min(len(entries), 300)))
     q = query.lower()
@@ -124,15 +99,12 @@ def fuzzy(entries, query):
     return [s[2] for s in scored[:300]]
 
 
-# ---------- screen ----------
 class Canvas:
-    """Wraps the curses screen: clipped drawing, boxes, bars and key reading."""
 
     def __init__(self, scr):
         self.scr = scr
         self.toast_text, self.toast_until = "", 0
 
-    # --- basics ---
     def size(self):
         return self.scr.getmaxyx()
 
@@ -156,7 +128,6 @@ class Canvas:
             self.put(y + r, x, " " * w, attr)
 
     def cursor(self, y=None, x=None):
-        """With no arguments hides the cursor; with y, x shows and positions it."""
         try:
             curses.curs_set(0 if y is None else 1)
         except curses.error:
@@ -165,14 +136,7 @@ class Canvas:
             h, w = self.size()
             self.scr.move(max(0, min(y, h - 1)), max(0, min(x, w - 1)))
 
-    # --- keyboard ---
     def key(self, timeout=None):
-        """Read one normalized key.
-
-        Returns: the character itself ("a", " ", "ç"), or a name: "up" "down" "left" "right"
-        "home" "end" "pgup" "pgdn" "delete" "backspace" "enter" "esc" "tab" "shift-tab"
-        "ctrl-left" "ctrl-right" "ctrl-a".."ctrl-z" "resize". None if the timeout (ms) expired.
-        """
         self.scr.timeout(-1 if timeout is None else timeout)
         try:
             k = self.scr.get_wch()
@@ -198,9 +162,7 @@ class Canvas:
             return "ctrl-" + chr(ord(k) + 96)
         return k
 
-    # --- components ---
     def box(self, y, x, h, w, title="", pair=ACCENT, right="", footer=""):
-        """Box with optional title (left), right-hand text and footer."""
         if h < 3 or w < 8:
             return
         tl, tr, bl, br, hz, vt = BORDER
@@ -224,7 +186,6 @@ class Canvas:
             self.put(y + h - 1, x + 2, clip(footer, w - 4), style(GRAY, BOLD))
 
     def bar(self, y, x, width, pct):
-        """Progress bar with a green→yellow→red gradient."""
         if width < 2:
             return
         pct = max(0, min(100, pct))
@@ -238,7 +199,6 @@ class Canvas:
                 self.put(y, x + i, BAR_EMPTY, style(GRAY))
 
     def gauge(self, y, x, w, label, pct, suffix="", label_w=4, pct_text=None):
-        """Standard metric line:  RAM ████░░░░  35%  5.5GiB"""
         pt = pct_text if pct_text is not None else f"{pct:3.0f}%"
         tail = len(pt) + 1 + (len(suffix) + 1 if suffix else 0)
         self.put(y, x, label.ljust(label_w), BOLD)
@@ -249,7 +209,6 @@ class Canvas:
             self.put(y, cx + len(pt) + 1, suffix)
 
     def header(self, y, left="", center="", right="", attr=0, x=0, w=None):
-        """Line with three zones (left, center, right) within x..x+w — the dbar pattern."""
         w = self.size()[1] - x if w is None else w
         self.put(y, x, " " * w, attr)
         self.put(y, x, left, attr)
@@ -258,7 +217,6 @@ class Canvas:
 
     @contextlib.contextmanager
     def suspend(self):
-        """Hand the terminal back to the shell (e.g. run an interactive command), then return to curses."""
         curses.def_prog_mode()
         curses.endwin()
         try:
@@ -274,14 +232,11 @@ class Canvas:
         return self.toast_text if time.time() < self.toast_until else ""
 
     def status(self, text, attr=0):
-        """Write on the last line of the screen."""
         h, w = self.size()
         self.put(h - 1, 0, " " * (w - 1))
         self.put(h - 1, 0, text[: w - 1], attr)
 
 
-# ---------- standard navigation ----------
-# The single navigation key table for every program. Change it here, it changes everywhere.
 NAV = {
     "up": ("up", "i"),
     "down": ("down", "k"),
@@ -289,8 +244,8 @@ NAV = {
     "right": ("right", "l"),
     "page_up": ("pgup",),
     "page_down": ("pgdn",),
-    "home": ("home", "0"),  # start of line / first item
-    "end": ("end", "$"),  # end of line / last item
+    "home": ("home", "0"),
+    "end": ("end", "$"),
     "top": ("gg",),
     "bottom": ("G",),
     "word_next": ("w",),
@@ -313,11 +268,6 @@ _STEPS = {
 
 
 class Navigator:
-    """Translates keys into navigation actions ("up", "page_down", "top"...).
-
-    chars=False ignores keys that are characters (use it while a text field is active,
-    so i/j/k/l keep typing). Handles the "gg" prefix with internal state.
-    """
 
     def __init__(self, chars=True):
         self.chars = chars
@@ -325,7 +275,6 @@ class Navigator:
 
     @staticmethod
     def lookup(seq):
-        """Stateless: an already assembled sequence -> action or None."""
         return _NAV_LOOKUP.get(seq)
 
     def action(self, k):
@@ -340,14 +289,11 @@ class Navigator:
 
     @staticmethod
     def step(action, page=10):
-        """Action -> offset in items (for lists). None if not vertical."""
         v = _STEPS.get(action)
         return page if v == "page" else -page if v == "-page" else v
 
 
-# ---------- widgets ----------
 class Input:
-    """Simple one-line text field (no inner cursor): type, erase, ctrl-u."""
 
     def __init__(self, text=""):
         self.text = text
@@ -368,10 +314,6 @@ class Input:
 
 
 class ListView:
-    """Scrollable list with a cursor. The caller decides how to paint each row.
-
-    chars=False: only arrows/pgup/pgdn/home/end navigate (use with an active search field).
-    """
 
     def __init__(self, chars=True):
         self.cursor = 0
@@ -382,7 +324,6 @@ class ListView:
         self.cursor = max(0, min(count - 1, self.cursor + delta))
 
     def draw(self, c, y, x, h, w, items, paint=None):
-        """paint(c, y, x, w, item, selected). Without paint: plain text, reversed when selected."""
         self.cursor = max(0, min(self.cursor, len(items) - 1))
         if self.cursor < self.offset:
             self.offset = self.cursor
@@ -397,7 +338,6 @@ class ListView:
                 c.put(y + i, x, clip(str(item), w).ljust(w), REVERSE if selected else 0)
 
     def handle(self, k, count, page=10):
-        """Apply a navigation key. True if consumed."""
         action = self.nav.action(k)
         delta = Navigator.step(action, page)
         if delta is None:
@@ -407,12 +347,6 @@ class ListView:
 
 
 def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
-    """Modal picker with search (telescope/dmenu).
-
-    items: list of str, or list of (label, value) or (label, value, search_text),
-    or dict {label: value}. Returns the chosen value (or the str) or None if cancelled.
-    fuzzy_match=False filters by substring, keeping the original order.
-    """
     if isinstance(items, dict):
         items = list(items.items())
     entries = []
@@ -454,7 +388,6 @@ def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
 
 
 def prompt(c, label, initial=""):
-    """Input line on the last screen row. Returns the text, or None (esc / backspace on empty)."""
     inp = Input(initial)
     c.cursor()
     while True:
@@ -473,13 +406,11 @@ def prompt(c, label, initial=""):
 
 
 def confirm(c, text):
-    """Yes/no question on the last row. y confirms; any other key cancels."""
     c.status(text + " [y/N]", style(YELLOW, BOLD))
     c.refresh()
     return c.key() in ("y", "Y")
 
 
-# ---------- running ----------
 def _init_colors(raw):
     curses.start_color()
     curses.use_default_colors()
@@ -499,11 +430,6 @@ def _init_colors(raw):
 
 
 def run(main, raw=False, tty=False):
-    """Start curses and call main(canvas). Returns main's return value.
-
-    raw=True  delivers ctrl-c/ctrl-s/ctrl-z as keys (editors).
-    tty=True  reads the keyboard from /dev/tty (for when output is captured by $(...)).
-    """
     if tty:
         sys.stdin = open("/dev/tty", "r")
     os.environ.setdefault("ESCDELAY", "25")

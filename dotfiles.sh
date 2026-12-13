@@ -90,7 +90,6 @@ gtk-icon-theme-name=Papirus
 gtk-theme-name=${theme}
 EOF
 
-mkdir -p "${config}"/systemd/user
 tee "${config}"/startup.sh >/dev/null <<EOF
 #!/usr/bin/env bash
 
@@ -101,6 +100,7 @@ gsettings set org.gnome.desktop.interface icon-theme "Papirus"
 EOF
 chmod +x "${config}"/startup.sh
 
+mkdir -p "${config}"/systemd/user
 tee "${config}"/systemd/user/startup.service >/dev/null <<EOF
 [Unit]
 Description=Startup settings
@@ -112,7 +112,6 @@ ExecStart=${config}/startup.sh
 [Install]
 WantedBy=default.target
 EOF
-systemctl --user enable startup.service
 
 mkdir -p "${config}"/hypr
 tee "${config}"/hypr/hyprland.lua >/dev/null <<EOF

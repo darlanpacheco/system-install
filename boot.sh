@@ -5,7 +5,7 @@ theme="adw-gtk3-dark"
 template=$(cat /softwares/template)
 gpu=$(cat /softwares/gpu)
 
-sudo systemctl enable --now NetworkManager
+./dotfiles.sh
 
 if [[ "${gpu}" == "nvidia" ]]; then
 	sudo pacman -S --needed nvidia-open-lts \
@@ -23,7 +23,8 @@ source /softwares/packages.sh
 declare -n pacman="${template}_pacman"
 declare -n nix="${template}_nix"
 declare -n flatpak="${template}_flatpak"
-declare -n services="${template}_services"
+declare -n services_now="${template}_services_now"
+declare -n services_user="${template}_services_user"
 
 if ((${#pacman[@]})); then
 	sudo pacman -S --needed "${pacman[@]}"
@@ -41,11 +42,14 @@ if ((${#flatpak[@]})); then
 	flatpak override --user --env=GTK_FONT_NAME="JetBrains Mono 12"
 fi
 
-for service in "${services[@]}"; do
+for service in "${services_now[@]}"; do
 	sudo systemctl enable --now "${service}"
+done
+
+for service in "${services_user[@]}"; do
+	systemctl enable --user "${service}"
 done
 
 mkdir -p "${userhome}/Desktop" "${userhome}/Documents" "${userhome}/Downloads" "${userhome}/Music" "${userhome}/Videos"
 
-./dotfiles.sh
 sudo rm -rf /softwares

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-# btop-like system monitor. Standard library only: reads /proc, /sys and nvidia-smi.
 
 import glob
 import os
@@ -19,7 +18,6 @@ PAGE = os.sysconf("SC_PAGE_SIZE")
 REAL_FS = {"btrfs", "ext4", "ext3", "xfs", "vfat", "f2fs", "ntfs", "ntfs3", "exfat"}
 
 
-# ---------- data collection ----------
 def read(path, default=""):
     try:
         with open(path, errors="replace") as f:
@@ -128,7 +126,6 @@ def read_volume():
 
 
 class Gpu:
-    """nvidia-smi runs in a background thread so it never stalls the screen."""
 
     def __init__(self):
         self.data = None
@@ -219,8 +216,6 @@ class Procs:
         return procs
 
 
-
-# ---------- application ----------
 class Top:
     filtering = False
 
@@ -248,7 +243,6 @@ class Top:
         self.net_total = (0, 0)
         self.procs = []
         self.last_t = time.time()
-        # processos
         self.view = ui.ListView()
         self.nav = ui.Navigator()
         self.selected = None
@@ -259,7 +253,6 @@ class Top:
         self.uptime = 0
         self.volume = None
 
-    # --- sampling ---
     def sample(self):
         now = time.time()
         dt = max(now - self.last_t, 0.001)
@@ -303,7 +296,6 @@ class Top:
         self.iface = names[(names.index(self.iface) + 1) % len(names)] if self.iface in names else names[0]
         self.down, self.up = [0] * HISTORY, [0] * HISTORY
 
-    # --- process list ---
     def visible(self):
         procs = self.procs
         if self.filter:
@@ -336,7 +328,6 @@ class Top:
         except PermissionError:
             self.c.toast("Permission denied")
 
-    # --- panels ---
     def panel_cpu(self, y, x, h, w):
         c = self.c
         n = len(self.cpu_pct) - 1
@@ -434,7 +425,6 @@ class Top:
         head = f"{'Pid':>7} {'Program':<16} {'Command':<{cmd_w}} {'Thr':>4} {'User':<8} {'Mem':>7} {'Cpu%':>6}"
         c.put(y + 1, x + 2, head[: w - 4], ui.BOLD)
 
-        # the selection follows the PID even when the list reorders
         if self.selected is not None and any(p["pid"] == self.selected for p in procs):
             self.view.cursor = next(i for i, p in enumerate(procs) if p["pid"] == self.selected)
         elif procs:
@@ -476,9 +466,7 @@ class Top:
         c.box(0, 0, 3, w, "stats", ui.GRAY)
         c.header(1, "", time.strftime("%H:%M %a %m-%d"), " ".join(parts), ui.style(ui.GRAY, ui.BOLD), x=2, w=w - 4)
 
-    # --- layout ---
     def columns(self, w):
-        """Top panels grouped into columns: [(width%, [(min height, panel)])]."""
         ncores = max(len(self.cpu_pct) - 1, 1)
         cpu = (4 + (ncores + 1) // 2 + 1, self.panel_cpu)
         gpu = (5, self.panel_gpu) if self.gpu.available else None
@@ -501,10 +489,10 @@ class Top:
             return
         self.draw_header(c)
 
-        top = 3  # the stats window takes the first 3 rows
-        limit = h - top - 10  # leave at least 10 rows for the processes
+        top = 3
+        limit = h - top - 10
         cols = self.columns(w)
-        for _, panels in cols:  # drop panels that do not fit
+        for _, panels in cols:
             while panels and sum(p[0] for p in panels) > limit:
                 panels.pop()
         cols = [col for col in cols if col[1]]
@@ -516,14 +504,13 @@ class Top:
             y = top
             for k, (ph, fn) in enumerate(panels):
                 if k == len(panels) - 1:
-                    ph = top + zone - y  # the last panel fills the column
+                    ph = top + zone - y
                 fn(y, x, ph, cw)
                 y += ph
             x += cw
         self.panel_procs(top + zone, 0, h - top - zone, w)
         c.refresh()
 
-    # --- loop ---
     def run(self):
         self.sample()
         due = time.time() + INTERVAL

@@ -8,7 +8,6 @@ import sys
 
 import ui
 
-# Same settings as my nvim config (configs.lua)
 TABSTOP = 8
 SCROLLOFF = 8
 IGNORE = (".git", "node_modules", "zig-out", ".zig-cache")
@@ -30,7 +29,6 @@ FORMATTERS = {
     "fs": "clang-format",
 }
 
-# ---------- util ----------
 def run(cmd, text=None, cwd=None):
     try:
         p = subprocess.run(
@@ -92,7 +90,6 @@ def git_status_files():
     return items
 
 
-# ---------- buffer ----------
 class Buffer:
     def __init__(self, path=None):
         self.path = path
@@ -173,7 +170,6 @@ class Buffer:
         return f'"{self.name}" {len(self.lines)}L written'
 
 
-# ---------- editor ----------
 class Editor:
     def __init__(self, c):
         self.c = c
@@ -190,7 +186,6 @@ class Editor:
     def buf(self):
         return self.buffers[self.cur]
 
-    # --- buffers ---
     def open(self, path):
         path = os.path.abspath(path)
         for i, b in enumerate(self.buffers):
@@ -218,7 +213,6 @@ class Editor:
     def switch(self, step):
         self.cur = (self.cur + step) % len(self.buffers)
 
-    # --- drawing ---
     def draw(self):
         c, b = self.c, self.buf
         rows, cols = c.size()
@@ -230,7 +224,6 @@ class Editor:
         def nrows(i):
             return max(1, -(-len(disp(b.lines[i])) // width))
 
-        # scrolloff with wrap
         b.top = min(b.top, b.cy)
         b.top = min(b.top, max(0, b.cy - SCROLLOFF))
         last = min(len(b.lines) - 1, b.cy + SCROLLOFF)
@@ -269,14 +262,12 @@ class Editor:
         c.cursor(min(cursor[0], height - 1), min(cursor[1], cols - 1))
         c.refresh()
 
-    # --- input (ui.py) ---
     def read_line(self, prompt):
         return ui.prompt(self.c, prompt)
 
     def pick(self, title, items):
         return ui.pick(self.c, title, items)
 
-    # --- high-level actions ---
     def find_files(self, hidden):
         path = self.pick("Find Files", list_files(hidden))
         if path:
@@ -356,7 +347,6 @@ class Editor:
                 return
         self.msg = f"E486: Pattern not found: {pattern}"
 
-    # --- registers ---
     def yank(self, text):
         self.reg = text
         clip_set(text)
@@ -389,7 +379,6 @@ class Editor:
                 b.cx = len(parts[-1]) - 1
         b.clamp()
 
-    # --- normal mode ---
     def normal(self, k):
         b = self.buf
         self.msg = ""
@@ -483,7 +472,6 @@ class Editor:
             self.find(self.search, -1)
         elif seq == ":":
             self.command()
-        # leader (keymaps.lua)
         elif seq == " f":
             self.find_files(True)
         elif seq == " e":
@@ -547,7 +535,6 @@ class Editor:
         b.cx = b.want = x
         b.clamp()
 
-    # --- insert mode ---
     def start_insert(self):
         self.buf.snapshot()
         self.mode = "insert"
@@ -555,7 +542,7 @@ class Editor:
     def insert(self, k):
         b = self.buf
         line = b.lines[b.cy]
-        if k == "ctrl-v":  # insert the next key literally
+        if k == "ctrl-v":
             k = self.c.key()
             if len(k) == 1:
                 b.lines[b.cy] = line[: b.cx] + k + line[b.cx :]
@@ -606,13 +593,12 @@ class Editor:
             b.cx += 1
         b.want = b.cx
 
-    # --- loop ---
     def loop(self):
         while self.running:
             self.draw()
             waiting = self.mode == "normal" and self.pending.startswith(" ")
             k = self.c.key(400 if waiting else None)
-            if k is None:  # timeout: a lone space enters insert
+            if k is None:
                 if self.pending == " ":
                     self.start_insert()
                 self.pending = ""
@@ -632,7 +618,7 @@ def main(c):
         ed.open(p)
     if not paths:
         ed.buffers.append(Buffer())
-        ed.find_files(True)  # VimEnter -> Telescope find_files hidden=true
+        ed.find_files(True)
     else:
         ed.cur = 0
     ed.loop()
