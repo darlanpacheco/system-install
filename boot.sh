@@ -5,6 +5,8 @@ theme="adw-gtk3-dark"
 template=$(cat /softwares/template)
 gpu=$(cat /softwares/gpu)
 
+sudo systemctl enable --now NetworkManager
+
 ./dotfiles.sh
 
 if [[ "${gpu}" == "nvidia" ]]; then

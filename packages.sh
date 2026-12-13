@@ -64,7 +64,6 @@ packages=(
 )
 
 services=(
-	"NetworkManager now console desktop phone"
 	"sshd now desktop phone"
 	"startup.service user desktop phone"
 )
