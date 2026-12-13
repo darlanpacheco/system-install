@@ -5,35 +5,29 @@ theme="adw-gtk3-dark"
 template=$(cat /softwares/template)
 gpu=$(cat /softwares/gpu)
 
-sudo systemctl enable --now NetworkManager
-
-./dotfiles.sh
-
-if [[ "${gpu}" == "nvidia" ]]; then
-	sudo pacman -S --needed nvidia-open-lts \
-		nvidia-open \
-		nvidia-utils
-elif [[ "${gpu}" == "amd" ]]; then
-	sudo pacman -S --needed mesa \
-		vulkan-radeon
-elif [[ "${gpu}" == "intel" ]]; then
-	sudo pacman -S --needed mesa \
-		vulkan-intel
-fi
-
 source /softwares/packages.sh
 
 pick() {
 	local -n table="$1"
 	local line
 	local -a words
+	local tags
 	for line in "${table[@]}"; do
 		read -ra words <<<"${line}"
-		if [[ "${words[1]}" == "$2" && " ${words[*]:2} " == *" ${template} "* ]]; then
+		tags=" ${words[*]:2} "
+		if [[ "${words[1]}" == "$2" && ("${tags}" == *" ${template} "* || "${tags}" == *" ${gpu} "*) ]]; then
 			echo "${words[0]}"
 		fi
 	done
 }
+
+mapfile -t services_before < <(pick services before)
+
+for service in "${services_before[@]}"; do
+	sudo systemctl enable --now "${service}"
+done
+
+./dotfiles.sh
 
 mapfile -t pacman < <(pick packages pacman)
 mapfile -t nix < <(pick packages nix)

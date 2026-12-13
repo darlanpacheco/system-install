@@ -61,9 +61,16 @@ packages=(
 	"org.gnome.Boxes flatpak desktop phone"
 	"com.valvesoftware.Steam flatpak desktop phone"
 	"com.heroicgameslauncher.hgl flatpak desktop phone"
+	"nvidia-open-lts pacman nvidia"
+	"nvidia-open pacman nvidia"
+	"nvidia-utils pacman nvidia"
+	"mesa pacman amd intel"
+	"vulkan-radeon pacman amd"
+	"vulkan-intel pacman intel"
 )
 
 services=(
+	"NetworkManager before console desktop phone"
 	"sshd now desktop phone"
 	"startup.service user desktop phone"
 )
