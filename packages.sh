@@ -1,92 +1,70 @@
-desktop_pacman=(
-	hyprland
-	alacritty
-	pipewire
-	pipewire-pulse
-	pipewire-jack
-	flatpak
-	xdg-desktop-portal
-	xdg-desktop-portal-hyprland
-	hyprpicker
-	wine
-	wine-mono
-	proton-vpn-cli
-	inkscape
-	gimp
-	blender
-	obs-studio
-	lmms
-	audacity
-	libreoffice-fresh
-	adw-gtk-theme
-	breeze5
-	noto-fonts
-	noto-fonts-cjk
-	ttf-jetbrains-mono
-	ttf-jetbrains-mono-nerd
-)
-phone_pacman=("${desktop_pacman[@]}")
-console_pacman=(
-	hyprland
-	alacritty
+packages=(
+	"hyprland pacman console desktop phone"
+	"alacritty pacman console desktop phone"
+	"pipewire pacman desktop phone"
+	"pipewire-pulse pacman desktop phone"
+	"pipewire-jack pacman desktop phone"
+	"flatpak pacman desktop phone"
+	"xdg-desktop-portal pacman desktop phone"
+	"xdg-desktop-portal-hyprland pacman desktop phone"
+	"hyprpicker pacman desktop phone"
+	"wine pacman desktop phone"
+	"wine-mono pacman desktop phone"
+	"proton-vpn-cli pacman desktop phone"
+	"inkscape pacman desktop phone"
+	"gimp pacman desktop phone"
+	"blender pacman desktop phone"
+	"obs-studio pacman desktop phone"
+	"lmms pacman desktop phone"
+	"audacity pacman desktop phone"
+	"libreoffice-fresh pacman desktop phone"
+	"adw-gtk-theme pacman desktop phone"
+	"breeze5 pacman desktop phone"
+	"noto-fonts pacman desktop phone"
+	"noto-fonts-cjk pacman desktop phone"
+	"ttf-jetbrains-mono pacman desktop phone"
+	"ttf-jetbrains-mono-nerd pacman desktop phone"
+	"lm_sensors nix desktop phone"
+	"pulsemixer nix desktop phone"
+	"btrfs-progs nix desktop phone"
+	"dosfstools nix desktop phone"
+	"openssh nix desktop phone"
+	"gammastep nix desktop phone"
+	"slurp nix desktop phone"
+	"grim nix desktop phone"
+	"rclone nix desktop phone"
+	"rsync nix desktop phone"
+	"trash-cli nix desktop phone"
+	"wl-clipboard nix desktop phone"
+	"_7zz nix desktop phone"
+	"ffmpeg_7 nix desktop phone"
+	"fastfetch nix desktop phone"
+	"nmap nix desktop phone"
+	"chafa nix desktop phone"
+	"mpv nix desktop phone"
+	"git nix desktop phone"
+	"neovim nix desktop phone"
+	"zig nix desktop phone"
+	"zls nix desktop phone"
+	"bash-language-server nix desktop phone"
+	"shfmt nix desktop phone"
+	"lua-language-server nix desktop phone"
+	"black nix desktop phone"
+	"stylua nix desktop phone"
+	"nodejs_20 nix desktop phone"
+	"vscode-langservers-extracted nix desktop phone"
+	"typescript-language-server nix desktop phone"
+	"tailwindcss-language-server nix desktop phone"
+	"prettier nix desktop phone"
+	"org.mozilla.firefox flatpak desktop phone"
+	"org.chromium.Chromium flatpak desktop phone"
+	"org.gnome.Boxes flatpak desktop phone"
+	"com.valvesoftware.Steam flatpak desktop phone"
+	"com.heroicgameslauncher.hgl flatpak desktop phone"
 )
 
-desktop_nix=(
-	lm_sensors
-	pulsemixer
-	btrfs-progs
-	dosfstools
-	openssh
-	gammastep
-	slurp
-	grim
-	rclone
-	rsync
-	trash-cli
-	wl-clipboard
-	_7zz
-	ffmpeg_7
-	fastfetch
-	nmap
-	chafa
-	mpv
-	git
-	neovim
-	zig
-	zls
-	bash-language-server
-	shfmt
-	lua-language-server
-	black
-	stylua
-	nodejs_20
-	vscode-langservers-extracted
-	typescript-language-server
-	tailwindcss-language-server
-	prettier
+services=(
+	"NetworkManager now console desktop phone"
+	"sshd now desktop phone"
+	"startup.service user desktop phone"
 )
-phone_nix=("${desktop_nix[@]}")
-console_nix=()
-
-desktop_flatpak=(
-	org.mozilla.firefox
-	org.chromium.Chromium
-	org.gnome.Boxes
-	com.valvesoftware.Steam
-	com.heroicgameslauncher.hgl
-)
-phone_flatpak=("${desktop_flatpak[@]}")
-console_flatpak=()
-
-desktop_services_now=(
-	NetworkManager
-	sshd
-)
-phone_services_now=("${desktop_services_now[@]}")
-console_services_now=(NetworkManager)
-
-desktop_services_user=(
-	startup.service
-)
-phone_services_user=("${desktop_services_user[@]}")
-console_services_user=()

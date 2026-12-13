@@ -20,11 +20,24 @@ elif [[ "${gpu}" == "intel" ]]; then
 fi
 
 source /softwares/packages.sh
-declare -n pacman="${template}_pacman"
-declare -n nix="${template}_nix"
-declare -n flatpak="${template}_flatpak"
-declare -n services_now="${template}_services_now"
-declare -n services_user="${template}_services_user"
+
+pick() {
+	local -n table="$1"
+	local line
+	local -a words
+	for line in "${table[@]}"; do
+		read -ra words <<<"${line}"
+		if [[ "${words[1]}" == "$2" && " ${words[*]:2} " == *" ${template} "* ]]; then
+			echo "${words[0]}"
+		fi
+	done
+}
+
+mapfile -t pacman < <(pick packages pacman)
+mapfile -t nix < <(pick packages nix)
+mapfile -t flatpak < <(pick packages flatpak)
+mapfile -t services_now < <(pick services now)
+mapfile -t services_user < <(pick services user)
 
 if ((${#pacman[@]})); then
 	sudo pacman -S --needed "${pacman[@]}"
