@@ -57,8 +57,8 @@ for file in ./bin/*; do
 	target="${filename%.*}"
 
 	[[ "${filename}" == *.md ]] && continue
-	if [[ "${filename}" == "ui.py" ]]; then
-		cp "${file}" /mnt/usr/bin/ui.py
+	if [[ "${filename}" == "ui.py" || "${filename}" == "cli.py" ]]; then
+		cp "${file}" "/mnt/usr/bin/${filename}"
 		continue
 	fi
 

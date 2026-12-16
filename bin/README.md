@@ -1,7 +1,7 @@
 # bin/
 
 Scripts installed to `/usr/bin` (`install.sh` copies each `bin/x.py` as `x`).
-`ui.py` is the exception: it is a library, copied as `/usr/bin/ui.py`. `.md` files are not installed.
+`ui.py` and `cli.py` are the exceptions: they are libraries, copied with their `.py` (`/usr/bin/ui.py`, `/usr/bin/cli.py`). `.md` files are not installed.
 
 | Command | What it does |
 |---|---|
@@ -49,6 +49,30 @@ ui.run(main)                      # raw=True for editors, tty=True if stdout is 
 | `pick` | modal picker with search (fuzzy or filter): the editor's finder, dmenu |
 | `Navigator` | the **single** navigation key table (below) |
 | `style`, `usage_color`, `temp_color`, `human`, `spark`, `clip`, `fuzzy` | colors and formatting |
+
+## Standard flags (`cli.py`)
+
+Every tool gets its flags from `cli.py`, never from its own `argparse` setup, so a flag always means the same thing.
+
+```python
+import cli
+
+args = cli.parse("What it does.", "input", "dry-run", "verbose", many=("input",))
+```
+
+| Flag | Meaning |
+|---|---|
+| `-i` `--input` | input file or folder (`many=` lets it repeat) |
+| `-o` `--output` | output file or folder |
+| `-c` `--config` | config file |
+| `-v` `--verbose` / `-q` `--quiet` | more / only errors (exclusive) |
+| `-n` `--dry-run` | show, change nothing |
+| `-f` `--force` | overwrite, skip confirmations |
+| `-y` `--yes` | answer yes |
+| `-j` `--json` | machine readable output |
+| `-C` `--compare` | compare against a list |
+
+Custom flags go through `Parser.add` and cannot reuse a standard short flag. Output helpers: `cli.info`, `cli.debug`, `cli.warn`, `cli.die`, `cli.show`.
 
 ## Standard keys (defined in `ui.NAV`)
 
