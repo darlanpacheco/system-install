@@ -3,23 +3,112 @@
 
 import contextlib
 import curses
+import locale
 import os
+import select
 import sys
+import textwrap
 import time
 
-GREEN, YELLOW, RED, CYAN, BLUE, MAGENTA, GRAY, SELECTED, CURSORLINE = 1, 2, 3, 4, 5, 6, 7, 8, 9
-ACCENT = CYAN
+import cli
+import git
+import input
+
+# ---- Theme: the only place in the project that picks colors ----
+# Other files ask for a role by name (ui.style("keyword")) and never for a color. To change the look, edit
+# THEME (role -> palette color), LSP_TOKENS / SYNTAX (what is a keyword, a string...) or the palette in _init_colors.
+
+# The palette is Neovim's default colorscheme (values read from `nvim` itself). name -> (pair, hex color).
+GREEN, YELLOW, RED, CYAN, BLUE, MAGENTA, GRAY, TEXT, DARK, INK, BRICK, WHITE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14
+_SELECTED, _CURSORLINE = 11, 12
+_ONLINE = 20  # pair + _ONLINE is the same color on the background of the cursor line
+PALETTE = {
+    GREEN: "#b3f6c0",  # NvimLightGreen: strings, added
+    YELLOW: "#fce094",  # NvimLightYellow: warnings
+    RED: "#ffc0b9",  # NvimLightRed: errors, removed
+    CYAN: "#8cf8f7",  # NvimLightCyan: functions, directories, info
+    BLUE: "#a6dbff",  # NvimLightBlue: properties, hints
+    MAGENTA: "#ffcaff",  # NvimLightMagenta
+    GRAY: "#9b9ea4",  # comments
+    TEXT: "#e0e2ea",  # plain text
+    DARK: "#4f5258",  # NonText
+    INK: "#14161b",  # dark text, for what sits on a light background (the selection)
+    BRICK: "#ac4242",  # the border of the windows
+    WHITE: "#eef1f8",  # NvimLightGrey1: the name of a window
+}
+CURSORLINE_BG = "#2c2e33"
+
+THEME = {
+    # interface
+    "window": BRICK,  # the border of every window (Canvas.box)
+    "window_title": WHITE,  # the name of a window, on its bottom border (brighter than the text around it)
+    "good": GREEN,
+    "warn": YELLOW,
+    "bad": RED,
+    "info": CYAN,
+    "muted": GRAY,
+    "window_text": 0,  # the plain text on a window's border (what is on the right, the count being typed)
+    "bold": (0, "bold"),  # plain text, emphasized
+    "dim": (0, "dim"),  # plain text, faded
+    "caption": (GRAY, "bold"),  # the small text under things: help, totals
+    "alert": (YELLOW, "bold"),  # what asks for attention: a message, a question
+    "success": (GREEN, "bold"),  # something running
+    "folder": CYAN,
+    "executable": GREEN,  # a file that can be run
+    "filler": DARK,
+    "selected": _SELECTED,
+    "cursorline": _CURSORLINE,
+    # system monitor
+    "down": GREEN,
+    "up": RED,
+    # diagnostics
+    "error": RED,
+    "warning": YELLOW,
+    "hint": BLUE,
+    # git
+    "diff_add": GREEN,
+    "diff_change": CYAN,
+    "diff_delete": RED,
+    "diff_hunk": CYAN,
+    "diff_meta": GRAY,
+    # code
+    "comment": GRAY,
+    "keyword": TEXT,
+    "string": GREEN,
+    "number": TEXT,
+    "function": CYAN,
+    "type": TEXT,
+    "constant": TEXT,
+    "operator": TEXT,
+    "property": BLUE,
+    "namespace": TEXT,
+    "macro": TEXT,
+}
+LABELS = ["bad", "good", "warn", "filler", "macro", "info"]  # roles cycled to color labels (like platforms)
+
+# language server token type -> role (a type that is not here stays uncolored)
+LSP_TOKENS = {
+    "namespace": "namespace", "type": "type", "class": "type", "enum": "type", "interface": "type",
+    "struct": "type", "typeParameter": "type", "function": "function", "method": "function",
+    "macro": "macro", "decorator": "macro", "keyword": "keyword", "modifier": "keyword",
+    "comment": "comment", "string": "string", "number": "number", "regexp": "string",
+    "operator": "operator", "enumMember": "constant", "property": "property",
+}
+# pygments token type prefix -> role, first match wins
+SYNTAX = (
+    ("Comment", "comment"), ("Keyword", "keyword"), ("Literal.String", "string"), ("Literal.Number", "number"),
+    ("Name.Function", "function"), ("Name.Class", "type"), ("Name.Builtin", "type"),
+    ("Name.Decorator", "macro"), ("Name.Constant", "constant"), ("Operator", "operator"),
+)
 
 BOLD = curses.A_BOLD
 DIM = curses.A_DIM
-REVERSE = curses.A_REVERSE
+_WEIGHT = {"bold": BOLD, "dim": DIM}
 UNDERLINE = curses.A_UNDERLINE
 
 BAR_FULL, BAR_EMPTY = "█", "░"
 SPARK = " ▁▂▃▄▅▆▇█"
-BORDER = ("┌", "┐", "└", "┘", "─", "│")
-
-CTRL_RIGHT, CTRL_LEFT = 1001, 1002
+BORDER = ("┌", "┐", "└", "┘", "─", "│")  # every window; rounded: ("╭", "╮", "╰", "╯", "─", "│")
 
 _NAMED = {
     curses.KEY_UP: "up",
@@ -35,12 +124,22 @@ _NAMED = {
     curses.KEY_ENTER: "enter",
     curses.KEY_RESIZE: "resize",
     curses.KEY_BTAB: "shift-tab",
-    CTRL_RIGHT: "ctrl-right",
-    CTRL_LEFT: "ctrl-left",
 }
 
 
-def style(pair=0, *flags):
+def style(role=0, *flags, online=False, selected=False, bold=False):
+    """Curses attribute of a theme role (or 0 for none). A role is a color and maybe a weight ("bold", "dim").
+    online: on the cursor line's background. bold: also bold. Programs never use BOLD/DIM themselves."""
+    entry = THEME[role] if isinstance(role, str) else role
+    pair, weight = entry if isinstance(entry, tuple) else (entry, None)
+    if weight:
+        flags += (_WEIGHT[weight],)
+    if bold:
+        flags += (BOLD,)
+    if selected:
+        pair = _SELECTED  # dark text on light, whatever the role: colors would not read on it
+    elif online and pair <= DARK:
+        pair += _ONLINE
     attr = curses.color_pair(pair)
     for f in flags:
         attr |= f
@@ -48,21 +147,35 @@ def style(pair=0, *flags):
 
 
 def usage_color(pct):
-    return GREEN if pct < 50 else YELLOW if pct < 80 else RED
+    return "good" if pct < 50 else "warn" if pct < 80 else "bad"
 
 
 def temp_color(t):
-    return GREEN if t < 60 else YELLOW if t < 80 else RED
+    return "good" if t < 60 else "warn" if t < 80 else "bad"
 
 
-def human(n, rate=False):
-    units = ["B", "KiB", "MiB", "GiB", "TiB"]
-    n = float(n)
-    for u in units:
-        if n < 1024 or u == units[-1]:
-            text = f"{n:.0f}{u}" if u == "B" else f"{n:.1f}{u}" if n < 100 else f"{n:.0f}{u}"
-            return text + ("/s" if rate else "")
-        n /= 1024
+def highlight(role=0):
+    """The one look of a selected row, in every list of every program: dark text on a light bar."""
+    return style(role, selected=True)
+
+
+def lsp_role(kind):
+    return LSP_TOKENS.get(kind)
+
+
+def syntax_role(kind):
+    kind = str(kind)
+    return next((role for prefix, role in SYNTAX if kind.startswith("Token." + prefix)), None)
+
+
+def label_role(text):
+    """A stable role for a label, so the same text always gets the same color."""
+    import zlib
+
+    return LABELS[zlib.crc32(text.encode()) % len(LABELS)]
+
+
+human = cli.human  # sizes as text live in cli.py: programs without a screen use them too
 
 
 def spark(values, width, top):
@@ -101,9 +214,11 @@ def fuzzy(entries, query):
 
 class Canvas:
 
-    def __init__(self, scr):
+    def __init__(self, scr, pads=None):
         self.scr = scr
         self.toast_text, self.toast_until = "", 0
+        self.pads = pads  # input.Gamepads: its buttons come out of key() as keys
+        self.queued = []  # keys from the pads not returned yet
 
     def size(self):
         return self.scr.getmaxyx()
@@ -115,13 +230,16 @@ class Canvas:
         self.scr.refresh()
 
     def put(self, y, x, text, attr=0):
+        """Draw clipped text. Returns the column right after it, so calls can be chained."""
         h, w = self.size()
         if y < 0 or y >= h or x < 0 or x >= w:
-            return
+            return x
+        text = text[: w - x]
         try:
-            self.scr.addstr(y, x, text[: w - x], attr)
+            self.scr.addstr(y, x, text, attr)
         except curses.error:
             pass
+        return x + len(text)
 
     def fill(self, y, x, h, w, attr=0):
         for r in range(h):
@@ -137,6 +255,33 @@ class Canvas:
             self.scr.move(max(0, min(y, h - 1)), max(0, min(x, w - 1)))
 
     def key(self, timeout=None):
+        """The next key as a name ("a", "enter", "up", "ctrl-n"...), from the keyboard or a controller.
+        None when `timeout` (ms) passes first; no timeout waits forever."""
+        if self.pads is None:
+            return self.keyboard(timeout)
+        deadline = None if timeout is None else time.monotonic() + timeout / 1000
+        while True:
+            now = time.monotonic()
+            self.pads.scan(now)
+            for text, _sound in self.pads.notices:
+                self.toast(text)
+            self.pads.notices.clear()
+            for _pad, _code, action in self.pads.read(now) + self.pads.tick(now):
+                if input.to_key(action):
+                    self.queued.append(input.to_key(action))
+            if self.queued:
+                return self.queued.pop(0)
+            k = self.keyboard(0)
+            if k is not None:
+                return k
+            wait = self.pads.timeout(now, 0.25)
+            if deadline is not None:
+                if deadline <= now:
+                    return None
+                wait = min(wait, deadline - now)
+            select.select([sys.stdin.fileno(), *self.pads.fds()], [], [], wait)
+
+    def keyboard(self, timeout=None):
         self.scr.timeout(-1 if timeout is None else timeout)
         try:
             k = self.scr.get_wch()
@@ -145,11 +290,7 @@ class Canvas:
         if isinstance(k, int):
             if k in _NAMED:
                 return _NAMED[k]
-            try:
-                name = curses.keyname(k)
-            except curses.error:
-                return None
-            return {b"kRIT5": "ctrl-right", b"kLFT5": "ctrl-left"}.get(name)
+            return None
         if k in ("\n", "\r"):
             return "enter"
         if k == "\x1b":
@@ -162,28 +303,30 @@ class Canvas:
             return "ctrl-" + chr(ord(k) + 96)
         return k
 
-    def box(self, y, x, h, w, title="", pair=ACCENT, right="", footer=""):
+    def box(self, y, x, h, w, title="", right="", footer="", footer_role=None, reserve=0):
+        """The window. The text sits on the bottom border: title, then footer (help; `footer_attr` for a message),
+        and `right` at the far end.
+        Returns the column where the right-hand text starts (the corner when there is none), so something
+        else, like the navigator's count, can be drawn just before it."""
         if h < 3 or w < 8:
-            return
+            return x + w - 1
         tl, tr, bl, br, hz, vt = BORDER
-        a = style(pair)
+        a = style("window")
         self.put(y, x, tl + hz * (w - 2) + tr, a)
         for r in range(1, h - 1):
             self.put(y + r, x, vt, a)
             self.put(y + r, x + w - 1, vt, a)
         self.put(y + h - 1, x, bl + hz * (w - 2) + br, a)
-        if title:
-            title = clip(title, w - 8)
-            self.put(y, x + 2, "┤", a)
-            self.put(y, x + 3, title, style(ACCENT, BOLD))
-            self.put(y, x + 3 + len(title), "├", a)
-        if right:
-            right = clip(right, w - 8)
-            self.put(y, x + w - 3 - len(right), "┤", a)
-            self.put(y, x + w - 2 - len(right), right)
-            self.put(y, x + w - 2, "├", a)
-        if footer:
-            self.put(y + h - 1, x + 2, clip(footer, w - 4), style(GRAY, BOLD))
+        bottom = y + h - 1
+        tail = f" {clip(right, w * 2 // 3 - 4)} " if right else ""
+        limit = x + w - 3 - len(tail) - reserve  # the left texts may not go past here (`reserve`: room for the count)
+        cx = x + 2
+        for text, attr in ((title, style("window_title", bold=True)), (footer, style(footer_role or "caption"))):
+            if text and limit - cx > 4:
+                cx = self.put(bottom, cx, f" {clip(text, limit - cx - 2)} ", attr) + 1
+        if tail:
+            self.put(bottom, x + w - 2 - len(tail), tail, style("window_text"))
+        return x + w - 2 - len(tail) if tail else x + w - 1
 
     def bar(self, y, x, width, pct):
         if width < 2:
@@ -193,15 +336,14 @@ class Canvas:
         for i in range(width):
             if i < filled:
                 frac = i / width
-                pair = GREEN if frac < 0.5 else YELLOW if frac < 0.8 else RED
-                self.put(y, x + i, BAR_FULL, style(pair))
+                self.put(y, x + i, BAR_FULL, style(usage_color(frac * 100)))
             else:
-                self.put(y, x + i, BAR_EMPTY, style(GRAY))
+                self.put(y, x + i, BAR_EMPTY, style("muted"))
 
     def gauge(self, y, x, w, label, pct, suffix="", label_w=4, pct_text=None):
         pt = pct_text if pct_text is not None else f"{pct:3.0f}%"
         tail = len(pt) + 1 + (len(suffix) + 1 if suffix else 0)
-        self.put(y, x, label.ljust(label_w), BOLD)
+        self.put(y, x, label.ljust(label_w), style("bold"))
         self.bar(y, x + label_w, w - label_w - tail, pct)
         cx = x + w - tail + 1
         self.put(y, cx, pt, style(usage_color(pct)))
@@ -242,36 +384,15 @@ NAV = {
     "down": ("down", "k"),
     "left": ("left", "j"),
     "right": ("right", "l"),
-    "page_up": ("pgup",),
-    "page_down": ("pgdn",),
-    "home": ("home", "0"),
-    "end": ("end", "$"),
-    "top": ("gg",),
-    "bottom": ("G",),
-    "word_next": ("w",),
-    "word_back": ("b",),
-    "tab_next": ("ctrl-right",),
-    "tab_prev": ("ctrl-left",),
 }
 _NAV_LOOKUP = {key: action for action, keys in NAV.items() for key in keys}
-_BIG = 10**9
-_STEPS = {
-    "up": -1,
-    "down": 1,
-    "page_up": "-page",
-    "page_down": "page",
-    "top": -_BIG,
-    "home": -_BIG,
-    "bottom": _BIG,
-    "end": _BIG,
-}
+_STEPS = {"up": -1, "down": 1}
 
 
 class Navigator:
 
     def __init__(self, chars=True):
         self.chars = chars
-        self.pending = ""
 
     @staticmethod
     def lookup(seq):
@@ -280,17 +401,11 @@ class Navigator:
     def action(self, k):
         if len(k) == 1 and not self.chars:
             return None
-        seq = self.pending + k
-        self.pending = ""
-        if seq == "g":
-            self.pending = "g"
-            return None
-        return _NAV_LOOKUP.get(seq)
+        return _NAV_LOOKUP.get(k)
 
     @staticmethod
-    def step(action, page=10):
-        v = _STEPS.get(action)
-        return page if v == "page" else -page if v == "-page" else v
+    def step(action):
+        return _STEPS.get(action)
 
 
 class Input:
@@ -314,16 +429,38 @@ class Input:
 
 
 class ListView:
+    """A list with a cursor: vertical (one item per row) or horizontal (tabs on one row, scrolling sideways)."""
 
-    def __init__(self, chars=True):
+    def __init__(self, chars=True, horizontal=False):
         self.cursor = 0
         self.offset = 0
+        self.horizontal = horizontal
         self.nav = Navigator(chars)
 
     def move(self, delta, count):
         self.cursor = max(0, min(count - 1, self.cursor + delta))
 
+    def draw_row(self, c, y, x, w, items, paint=None):
+        labels = [f" {item} " for item in items]
+        self.cursor = max(0, min(self.cursor, len(items) - 1))
+        self.offset = min(self.offset, self.cursor)
+        while self.offset < self.cursor and sum(len(t) + 1 for t in labels[self.offset : self.cursor + 1]) > w - 2:
+            self.offset += 1
+        cx = c.put(y, x, "‹ ", style("dim")) if self.offset else x
+        for i in range(self.offset, len(items)):
+            if cx + len(labels[i]) > x + w - (1 if i == len(items) - 1 else 2):
+                c.put(y, cx, "›", style("dim"))
+                break
+            selected = i == self.cursor
+            if paint:
+                paint(c, y, cx, len(labels[i]), items[i], selected)
+            else:
+                c.put(y, cx, labels[i], highlight() if selected else style("dim"))
+            cx += len(labels[i]) + 1
+
     def draw(self, c, y, x, h, w, items, paint=None):
+        if self.horizontal:
+            return self.draw_row(c, y, x, w, items, paint)
         self.cursor = max(0, min(self.cursor, len(items) - 1))
         if self.cursor < self.offset:
             self.offset = self.cursor
@@ -335,18 +472,23 @@ class ListView:
             if paint:
                 paint(c, y + i, x, w, item, selected)
             else:
-                c.put(y + i, x, clip(str(item), w).ljust(w), REVERSE if selected else 0)
+                c.put(y + i, x, clip(str(item), w).ljust(w), highlight() if selected else 0)
 
-    def handle(self, k, count, page=10):
-        action = self.nav.action(k)
-        delta = Navigator.step(action, page)
+    def apply(self, action, count, times=1):
+        """Run a move by name, `times` times: up/down in a vertical list, left/right in a horizontal one.
+        False if the action is not one of those."""
+        delta = {"left": -1, "right": 1}.get(action) if self.horizontal else Navigator.step(action)
         if delta is None:
-            return self.nav.pending != ""
-        self.move(delta, count)
+            return False
+        self.move(delta * times, count)
         return True
 
+    def handle(self, k, count):
+        return self.apply(self.nav.action(k), count)
 
-def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
+
+def pick(c, title, items, full=False, fuzzy_match=True, footer="", preview=None, background=None):
+    """preview(value) -> lines (text, or (text, attr[, spans])) drawn in a pane on the right of the list."""
     if isinstance(items, dict):
         items = list(items.items())
     entries = []
@@ -357,6 +499,7 @@ def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
             entries.append((it[0], it[1], it[2] if len(it) > 2 else it[0]))
     haystack = [e[2] for e in entries]
     inp, view = Input(), ListView(chars=False)
+    size = None
     c.cursor()
     while True:
         if fuzzy_match:
@@ -366,13 +509,23 @@ def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
             idx = [i for i, h in enumerate(haystack) if q in h.lower()][:2000]
         shown = [entries[i] for i in idx]
         H, W = c.size()
+        if (H, W) != size:  # repaint what is behind, so nothing of an older size is left over
+            if background:
+                background()
+            else:
+                c.clear()
+        size = (H, W)
         h, w = (H, W) if full else (max(H * 3 // 4, 6), max(W * 3 // 4, 20))
         y, x = (H - h) // 2, (W - w) // 2
         c.fill(y, x, h, w)
-        c.box(y, x, h, w, title, footer=footer)
+        c.box(y, x, 3, w, title)  # the name of the window sits under the input
+        lw = w * 2 // 5 if preview else w
+        c.box(y + 3, x, h - 3, lw, footer=footer)
+        if preview:
+            c.box(y + 3, x + lw, h - 3, w - lw)
+            draw_lines(c, y + 4, x + lw + 2, h - 5, w - lw - 4, preview(shown[view.cursor][1]) if shown else [])
         inp.draw(c, y + 1, x + 2, w - 4, "> ")
-        c.put(y + 2, x + 1, "─" * (w - 2), style(ACCENT))
-        view.draw(c, y + 3, x + 2, h - 4, w - 4, shown, lambda c_, yy, xx, ww, e, sel: c_.put(yy, xx, clip(e[0], ww).ljust(ww), REVERSE if sel else 0))
+        view.draw(c, y + 4, x + 2, h - 5, lw - 4, shown, lambda c_, yy, xx, ww, e, sel: c_.put(yy, xx, clip(e[0], ww).ljust(ww), highlight() if sel else 0))
         c.refresh()
         k = c.key()
         if k == "esc":
@@ -381,7 +534,7 @@ def pick(c, title, items, full=False, fuzzy_match=True, footer=""):
             return shown[view.cursor][1] if shown else None
         if k in ("ctrl-n", "ctrl-p"):
             k = "down" if k == "ctrl-n" else "up"
-        if view.handle(k, len(shown), h - 4):
+        if view.handle(k, len(shown)):
             continue
         if inp.handle(k):
             view.cursor = 0
@@ -406,32 +559,185 @@ def prompt(c, label, initial=""):
 
 
 def confirm(c, text):
-    c.status(text + " [y/N]", style(YELLOW, BOLD))
+    c.status(text + " [y/N]", style("alert"))
     c.refresh()
     return c.key() in ("y", "Y")
+
+
+def popup(c, title, text):
+    """Centered box with scrollable text (up/down scroll, any other key closes it)."""
+    top = 0
+    while True:
+        H, W = c.size()
+        w = max(min(W - 4, 100), 20)
+        lines = [part for para in text.splitlines() or [""] for part in textwrap.wrap(para, w - 4) or [""]]
+        h = max(min(len(lines) + 2, H - 2), 3)
+        y, x = (H - h) // 2, (W - w) // 2
+        top = max(0, min(top, len(lines) - (h - 2)))
+        c.fill(y, x, h, w)
+        c.box(y, x, h, w, title)
+        for i, line in enumerate(lines[top : top + h - 2]):
+            c.put(y + 1 + i, x + 2, line)
+        c.cursor()
+        c.refresh()
+        key = c.key()
+        if key == "resize":
+            continue
+        step = Navigator.step(Navigator.lookup(key))
+        if step is None:
+            return
+        top += step
+
+
+syntax_cache = {}  # (path, text) -> {line: [(start, end, pair)]}
+
+
+def syntax_spans(path, lines):
+    """Basic syntax colors from pygments (if installed): {line: [(start, end, pair)]} in characters."""
+    if not path or len(lines) > 5000:
+        return {}
+    text = "\n".join(lines) + "\n"
+    key = (path, text)
+    if key not in syntax_cache:
+        syntax_cache.clear()
+        found = {}
+        try:
+            from pygments.lexers import get_lexer_for_filename
+
+            lexer = get_lexer_for_filename(path, text)
+        except Exception:  # pygments missing or no lexer for this name
+            syntax_cache[key] = found
+            return found
+        y = x = 0
+        for kind, value in lexer.get_tokens(text):
+            pair = syntax_role(kind)
+            for n, part in enumerate(value.split("\n")):
+                if n:
+                    y, x = y + 1, 0
+                if pair and part.strip():
+                    found.setdefault(y, []).append((x, x + len(part), pair))
+                x += len(part)
+        syntax_cache[key] = found
+    return syntax_cache[key]
+
+
+def file_preview(path, limit=60):
+    """First lines of a file, for the pickers. Folders, binaries and unreadable files say so."""
+    if os.path.isdir(path):
+        return ["[folder]"]
+    try:
+        with open(path, "rb") as f:
+            data = f.read(16384)
+    except OSError:
+        return ["[cannot read]"]
+    if b"\0" in data:
+        return ["[binary file]"]
+    lines = data.decode("utf-8", "replace").splitlines()[:limit]
+    spans = syntax_spans(path, lines)
+    return [(line.expandtabs(8), 0, shift(line, spans.get(y, []))) for y, line in enumerate(lines)]
+
+
+def shift(line, spans):
+    """Spans in characters -> spans in display columns (tabs expanded)."""
+    col = lambda n: len(line[:n].expandtabs(8))
+    return [(col(a), col(z), role) for a, z, role in spans]
+
+
+def diff_preview(path, limit=200):
+    """Colored git diff of a file; a file with no diff (new, unchanged) shows its beginning."""
+    text = git.diff(path)
+    if not text.strip():
+        return file_preview(path)
+    lines = []
+    for line in text.splitlines()[:limit]:
+        if line.startswith("@@"):
+            lines.append((line, style("diff_hunk")))
+        elif line.startswith(("+++", "---", "diff ", "index ")):
+            lines.append((line, style("diff_meta")))
+        elif line.startswith("+"):
+            lines.append((line, style("diff_add")))
+        elif line.startswith("-"):
+            lines.append((line, style("diff_delete")))
+        else:
+            lines.append(line)
+    return lines
+
+
+def around(lines, y, height=40):
+    """Lines of a file around line y, with that line highlighted."""
+    top = max(0, y - height // 3)
+    return [
+        (f"{n + 1:>4} {lines[n]}", highlight() if n == y else 0) for n in range(top, min(len(lines), top + height))
+    ]
+
+
+def draw_lines(c, y, x, h, w, lines):
+    """Preview lines (text, or (text, attr[, spans])) in a box of h rows and w columns."""
+    for r, line in enumerate(lines[:h]):
+        text, attr, spans = (line, 0, ()) if isinstance(line, str) else (*line, ())[:3]
+        if not spans:  # with spans the caller already expanded the tabs
+            text = text.expandtabs(8)
+        text = text[:w].ljust(w) if attr else text[:w]
+        c.put(y + r, x, text, attr)
+        for a, z, role in spans:  # colored parts: (start, end, role), in characters
+            if a < w:
+                c.put(y + r, x + a, text[a:z][: w - a], attr | style(role))
+
+
+def _hex(color):
+    return tuple(int(color[i : i + 2], 16) for i in (1, 3, 5))
+
+
+def _nearest_256(color):
+    """The xterm-256 color closest to a #rrggbb color."""
+    r, g, b = _hex(color)
+    levels = (0, 95, 135, 175, 215, 255)
+    cube = [min(range(6), key=lambda i: abs(levels[i] - v)) for v in (r, g, b)]
+    cube_rgb = [levels[i] for i in cube]
+    gray = min(range(24), key=lambda i: abs(8 + 10 * i - (r + g + b) // 3))
+    gray_rgb = [8 + 10 * gray] * 3
+    dist = lambda a: sum((x - y) ** 2 for x, y in zip(a, (r, g, b)))
+    return 232 + gray if dist(gray_rgb) < dist(cube_rgb) else 16 + 36 * cube[0] + 6 * cube[1] + cube[2]
 
 
 def _init_colors(raw):
     curses.start_color()
     curses.use_default_colors()
-    gray = 8 if curses.COLORS >= 16 else curses.COLOR_WHITE
-    for pair, fg, bg in (
-        (GREEN, curses.COLOR_GREEN, -1),
-        (YELLOW, curses.COLOR_YELLOW, -1),
-        (RED, curses.COLOR_RED, -1),
-        (CYAN, curses.COLOR_CYAN, -1),
-        (BLUE, curses.COLOR_BLUE, -1),
-        (MAGENTA, curses.COLOR_MAGENTA, -1),
-        (GRAY, gray, -1),
-        (SELECTED, curses.COLOR_BLACK, curses.COLOR_WHITE),
-        (CURSORLINE, -1, 236 if curses.COLORS >= 256 else -1),
-    ):
-        curses.init_pair(pair, fg, bg)
+    if curses.COLORS < 256:  # no room for the real colors: the 8 basic ones, same order of meaning
+        basic = {GREEN: 2, YELLOW: 3, RED: 1, CYAN: 6, BLUE: 4, MAGENTA: 5, GRAY: 7, TEXT: 7, DARK: 0, INK: 0, BRICK: 1, WHITE: 7}
+        paint = {pair: basic[pair] for pair in PALETTE}
+        line = -1
+    elif curses.can_change_color():  # the terminal takes exact colors
+        paint = {}
+        for n, (pair, color) in enumerate(list(PALETTE.items()) + [(_CURSORLINE, CURSORLINE_BG)]):
+            r, g, b = (v * 1000 // 255 for v in _hex(color))
+            curses.init_color(200 + n, r, g, b)
+            paint[pair] = 200 + n
+        line = paint.pop(_CURSORLINE)
+    else:
+        paint = {pair: _nearest_256(color) for pair, color in PALETTE.items()}
+        line = _nearest_256(CURSORLINE_BG)
+    for pair, fg in paint.items():
+        curses.init_pair(pair, fg, -1)
+        curses.init_pair(pair + _ONLINE, fg, line)
+    curses.init_pair(_SELECTED, paint[INK], paint[TEXT])
+    curses.init_pair(_CURSORLINE, -1, line)
 
 
-def run(main, raw=False, tty=False):
-    if tty:
-        sys.stdin = open("/dev/tty", "r")
+def run(main, raw=False, tty=False, pads=True):
+    """Start curses and call main(canvas). pads: also read game controllers (off for a program that reads them itself)."""
+    try:
+        locale.setlocale(locale.LC_ALL, "")
+    except locale.Error:
+        locale.setlocale(locale.LC_ALL, "C.UTF-8")
+    saved = []
+    if tty:  # draw on and read from the terminal itself, so stdout can be captured: paths=$(dexplorer)
+        tty_fd = os.open("/dev/tty", os.O_RDWR)
+        for fd in (0, 1):
+            saved.append((fd, os.dup(fd)))
+            os.dup2(tty_fd, fd)
+        os.close(tty_fd)
+        sys.stdin = open(0, "r", closefd=False)
     os.environ.setdefault("ESCDELAY", "25")
 
     def wrapped(scr):
@@ -439,10 +745,7 @@ def run(main, raw=False, tty=False):
         scr.keypad(True)
         if raw:
             curses.raw()
-        if hasattr(curses, "define_key"):
-            curses.define_key("\x1b[1;5C", CTRL_RIGHT)
-            curses.define_key("\x1b[1;5D", CTRL_LEFT)
-        c = Canvas(scr)
+        c = Canvas(scr, input.Gamepads({}) if pads else None)
         c.cursor()
         return main(c)
 
@@ -450,3 +753,8 @@ def run(main, raw=False, tty=False):
         return curses.wrapper(wrapped)
     except KeyboardInterrupt:
         return None
+    finally:
+        sys.stdout.flush()
+        for fd, copy in saved:
+            os.dup2(copy, fd)
+            os.close(copy)

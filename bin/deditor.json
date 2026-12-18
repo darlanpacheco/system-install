@@ -1,0 +1,49 @@
+{
+	"filetypes": {
+		"h": "c",
+		"cc": "cpp",
+		"hpp": "cpp",
+		"py": "python",
+		"js": "javascript",
+		"jsx": "javascriptreact",
+		"ts": "typescript",
+		"tsx": "typescriptreact",
+		"sh": "sh",
+		"bash": "sh",
+		"vs": "glsl",
+		"fs": "glsl",
+		"vert": "glsl",
+		"frag": "glsl"
+	},
+	"formatters": {
+		"c": "clang-format",
+		"cpp": "clang-format",
+		"zig": "zig fmt --stdin",
+		"sh": "shfmt",
+		"python": "black --quiet -",
+		"lua": "stylua -",
+		"html": "prettier --stdin-filepath %:p",
+		"css": "prettier --stdin-filepath %:p",
+		"javascript": "prettier --stdin-filepath %:p",
+		"typescript": "prettier --stdin-filepath %:p",
+		"javascriptreact": "prettier --stdin-filepath %:p",
+		"typescriptreact": "prettier --stdin-filepath %:p",
+		"json": "prettier --stdin-filepath %:p",
+		"glsl": "clang-format"
+	},
+	"lsps": {
+		"c": ["clangd"],
+		"cpp": ["clangd"],
+		"zig": ["zls"],
+		"python": ["pyright-langserver", "--stdio"],
+		"sh": ["bash-language-server", "start"],
+		"lua": ["lua-language-server"],
+		"html": ["vscode-html-language-server", "--stdio"],
+		"css": ["vscode-css-language-server", "--stdio"],
+		"javascript": ["typescript-language-server", "--stdio"],
+		"typescript": ["typescript-language-server", "--stdio"],
+		"javascriptreact": ["typescript-language-server", "--stdio"],
+		"typescriptreact": ["typescript-language-server", "--stdio"],
+		"json": ["vscode-json-language-server", "--stdio"]
+	}
+}

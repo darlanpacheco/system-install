@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+
+import os
+import shlex
+
+import cli
+import files
+import modal
+import ui
+
+
+def list_items(path):
+    return files.list_dir(path)
+
+
+def get_path(item, base="."):
+    return os.path.abspath(os.path.join(base, item))
+
+
+def read_preview(path, height):
+    """A folder is a list of names (drawn like a column); a file is colored lines."""
+    if os.path.isdir(path):
+        return list_items(path)
+    return tuple(ui.file_preview(path, limit=height))
+
+
+def paint_items(base, marked, active, sizes=None):
+    def paint(c, y, x, w, item, selected):
+        full = get_path(item, base)
+        is_dir = os.path.isdir(full)
+        role = "folder" if is_dir else "executable" if files.is_program(full) else 0
+        attr = ui.highlight(role) if full in marked or (selected and active) else ui.style(role)
+        name = f"{item}/" if is_dir else item
+        size = ui.human(sizes[item]) if sizes and item in sizes else ""
+        room = w - len(size) - 3 if size else w
+        c.put(y, x, ui.clip(f"  {name}", room).ljust(room), attr)
+        if size:  # the weight, on the right
+            c.put(y, x + room, f" {size} ".rjust(w - room), attr)
+
+    return paint
+
+
+def draw_column(c, y, x, h, w, content, view=None, base=".", marked=(), active=False, vim=None, title="", right="", sizes=None):
+    start = c.box(y, x, h, w, title, right=right)
+    if vim:
+        vim.draw(c, y + h - 1, start)
+    if isinstance(content, tuple):  # file preview lines
+        ui.draw_lines(c, y + 1, x + 2, h - 2, w - 4, content)
+    else:
+        view = view or ui.ListView()
+        view.draw(c, y + 1, x + 1, h - 2, w - 2, content, paint_items(base, marked, active, sizes))
+
+
+def where(path, width):
+    """The folder for the window title; a long path loses its start, since the end is what matters."""
+    room = max(width - 12, 4)
+    return path if len(path) <= room else "…" + path[-(room - 1) :]
+
+
+def main(c):
+    view = ui.ListView()
+    vim = modal.Modal(insert_keys=())  # no text entry here: normal mode only
+    marked = set()
+    while True:
+        h, w = c.size()
+        col1, col2 = int(w * 0.20), int(w * 0.40)
+        col3 = w - col1 - col2
+        items, parent = list_items("."), list_items("..")
+        view.cursor = max(0, min(view.cursor, len(items) - 1))
+        selected = items[view.cursor] if items else None
+        preview = read_preview(get_path(selected), h - 2) if selected else []
+        sizes = files.sizes(".", items)
+        where_am_i = f"{view.cursor + 1}/{len(items)}  {ui.human(sum(sizes.values()))}" if items else "0/0"
+        if selected:  # the permissions of what is selected, like ls -l
+            where_am_i = f"{files.mode(get_path(selected))}  {where_am_i}"
+
+        c.clear()
+        draw_column(c, 0, 0, h, col1, parent, base="..")
+        draw_column(c, 0, col1, h, col2, items, view, ".", marked, True, vim,
+                    title=where(os.getcwd(), col2), right=where_am_i, sizes=sizes)
+        draw_column(c, 0, col1 + col2, h, col3, preview, base=selected or ".")
+        c.refresh()
+
+        event = vim.feed(c.key())
+        if event is None:
+            continue
+        if event.kind == "move":
+            if view.apply(event.value, len(items), event.count):
+                continue
+            if event.value == "left":
+                os.chdir("..")
+                view.cursor = 0
+            elif event.value == "right" and selected and os.path.isdir(get_path(selected)):
+                os.chdir(selected)
+                view.cursor = 0
+        elif event.value == " " and selected:
+            marked ^= {get_path(selected)}
+        elif event.value == "enter":
+            if not marked and selected:
+                marked.add(get_path(selected))
+            return list(marked)
+        elif event.value == "q":
+            return [os.getcwd()]
+
+
+if __name__ == "__main__":
+    args = cli.parse("3-column file browser. Prints the chosen paths.", "input", required=("input",))
+    os.chdir(cli.path(args.input, "dir"))
+    try:
+        result = ui.run(main, tty=True)
+    except Exception as error:
+        cli.die(str(error))
+    if result:
+        print(" ".join(shlex.quote(item) for item in result))

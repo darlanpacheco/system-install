@@ -1,26 +1,44 @@
 #!/usr/bin/env python3
 
-import subprocess
+import os
 import time
 
+import cli
+import system
 import ui
 
 
-def stats():
-    volume = subprocess.getoutput("wpctl get-volume @DEFAULT_AUDIO_SINK@").split()
-    volume = int(float(volume[1]) * 100) if len(volume) > 1 else "-"
-    cpu = subprocess.getoutput("sensors | grep -i tctl | grep -oP '\\d+(?=\\.)'")
-    gpu = subprocess.getoutput("nvidia-smi | grep -Po '\\d+(?=C )'")
-    memv = subprocess.getoutput("free -m | awk '/Mem:/ {printf \"%.1f\", $3/1024}'")
-    memnv = subprocess.getoutput("df -m | awk 'NR==2 {printf \"%.1f\", $3/1024}'")
-    return f"VOLUME {volume} CPU {cpu} GPU {gpu} MEMV {memv} MEMNV {memnv}"
+def read_volume():
+    out = cli.capture(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1)[1].split()
+    try:
+        return int(float(out[1]) * 100)
+    except (ValueError, IndexError):
+        return None
+
+
+def stats(gpu):
+    """volume, temperatures and memory in one line; the readers come from system.py."""
+    volume = read_volume()
+    cpu_temp = system.read_temp(system.find_hwmon("k10temp", "coretemp", "zenpower"))
+    gpu_temp = gpu.data["temp"] if gpu.data else None
+    mem, root = system.meminfo(), os.statvfs("/")
+    return " ".join(
+        [
+            f"VOLUME {volume if volume is not None else '-'}",
+            f"CPU {cpu_temp:.0f}" if cpu_temp is not None else "CPU -",
+            f"GPU {gpu_temp:.0f}" if gpu_temp is not None else "GPU -",
+            f"MEMV {(mem['MemTotal'] - mem['MemAvailable']) / 2**30:.1f}",
+            f"MEMNV {(root.f_blocks - root.f_bfree) * root.f_frsize / 2**30:.1f}",
+        ]
+    )
 
 
 def main(c):
+    gpu = system.Gpu()
     right, last = "", 0
     while True:
         if time.time() - last >= 1:
-            right, last = stats(), time.time()
+            right, last = stats(gpu), time.time()
         rows, _ = c.size()
         c.clear()
         c.header(rows // 2, "", time.strftime("%H:%M %a %m-%d"), right)
@@ -30,4 +48,5 @@ def main(c):
 
 
 if __name__ == "__main__":
+    cli.parse("Status bar: clock, volume, temperatures and memory.")
     ui.run(main)

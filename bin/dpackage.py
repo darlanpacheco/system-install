@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
+"""One command for every package manager.
 
-import argparse
-import shutil
-import subprocess
-import sys
+    dpackage apt|pacman|nix|flatpak|all install|uninstall|search|list|upgrade|update [PACKAGE...] [-n]
+"""
+
 import os
+import shutil
+import sys
 
-packages = {
+import cli
+
+ACTIONS = ["install", "uninstall", "search", "list", "upgrade", "update"]
+NEEDS_ROOT = ("install", "uninstall", "upgrade", "update")
+NEEDS_PACKAGE = ("install", "uninstall", "search")
+
+PACKAGES = {
     "apt": {
         "install": ["apt", "install"],
         "uninstall": ["apt", "remove"],
@@ -41,52 +49,46 @@ packages = {
     },
 }
 
-parser = argparse.ArgumentParser(
-    prog="dpackage.py",
-    description="universal package manager wrapper",
-)
-parser.add_argument("manager", choices=[*packages, "all"])
-parser.add_argument(
-    "action",
-    choices=["install", "uninstall", "search", "list", "upgrade", "update"],
-)
-parser.add_argument("packages", nargs="*")
-args = parser.parse_args()
 
-if args.manager == "all" and args.action not in ("upgrade", "update"):
-    parser.error("'all' only works with the 'upgrade' and 'update' actions")
-
-if args.action not in ("list", "upgrade", "update") and not args.packages:
-    parser.error(f"the '{args.action}' action requires a package or search term")
-
-
-def build(manager):
-    command = list(packages[manager][args.action]) + args.packages
-    if args.action in ("install", "uninstall", "upgrade", "update"):
-        if manager != "nix" and os.geteuid() != 0:
-            command.insert(0, "sudo")
+def build(manager, args):
+    command = PACKAGES[manager][args.action] + args.packages
+    if args.action in NEEDS_ROOT and manager != "nix" and os.geteuid() != 0:
+        command.insert(0, "sudo")
     return command
 
 
-def run(manager):
-    return subprocess.run(build(manager)).returncode
+def installed(manager, action):
+    return shutil.which(PACKAGES[manager][action][0]) is not None
 
 
-try:
+def main():
+    parser = cli.Parser("Universal package manager wrapper.", "dry-run", "verbose")
+    parser.add("manager", choices=[*PACKAGES, "all"])
+    parser.add("action", choices=ACTIONS)
+    parser.add("packages", nargs="*")
+    args = parser.parse()
+
+    if args.manager == "all" and args.action not in ("upgrade", "update"):
+        parser.error("'all' only works with the 'upgrade' and 'update' actions")
+    if args.action in NEEDS_PACKAGE and not args.packages:
+        parser.error(f"the '{args.action}' action requires a package or search term")
+
     if args.manager != "all":
-        if shutil.which(packages[args.manager][args.action][0]) is None:
-            sys.exit(f"error: '{packages[args.manager][args.action][0]}' is not installed")
-        sys.exit(run(args.manager))
+        if not installed(args.manager, args.action):
+            cli.die(f"'{PACKAGES[args.manager][args.action][0]}' is not installed")
+        sys.exit(cli.run(build(args.manager, args), args.dry_run))
 
     failed = []
-    for manager in packages:
-        if shutil.which(packages[manager][args.action][0]) is None:
-            print(f"== {manager}: not installed, skipping")
+    for manager in PACKAGES:
+        if not installed(manager, args.action):
+            cli.info(f"== {manager}: not installed, skipping")
             continue
-        print(f"== {manager} {args.action}")
-        if run(manager) != 0:
+        cli.info(f"== {manager} {args.action}")
+        if cli.run(build(manager, args), args.dry_run) != 0:
             failed.append(manager)
     if failed:
-        sys.exit(f"error: failed: {', '.join(failed)}")
-except KeyboardInterrupt:
-    sys.exit(130)
+        cli.die(f"failed: {', '.join(failed)}")
+
+
+if __name__ == "__main__":
+    cli.entry(main)

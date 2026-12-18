@@ -3,6 +3,8 @@
 import os
 import subprocess
 
+import cli
+import files
 import ui
 
 APP_DIRS = [
@@ -38,12 +40,11 @@ def list_applications():
     for directory in APP_DIRS:
         if not os.path.exists(directory):
             continue
-        for entry in os.listdir(directory):
-            if entry.endswith(".desktop"):
-                app = parse_desktop_file(os.path.join(directory, entry))
-                if app and app["exec"] not in seen:
-                    apps.append(app)
-                    seen.add(app["exec"])
+        for entry in files.in_folder(directory, {".desktop"}):
+            app = parse_desktop_file(str(entry))
+            if app and app["exec"] not in seen:
+                apps.append(app)
+                seen.add(app["exec"])
     return sorted(apps, key=lambda a: a["name"].lower())
 
 
@@ -60,4 +61,5 @@ def main(c):
 
 
 if __name__ == "__main__":
+    cli.parse("App launcher.")
     ui.run(main, tty=True)

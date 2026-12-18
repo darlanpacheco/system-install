@@ -56,13 +56,12 @@ for file in ./bin/*; do
 	filename=$(basename "${file}")
 	target="${filename%.*}"
 
-	[[ "${filename}" == *.md ]] && continue
-	if [[ "${filename}" == "ui.py" || "${filename}" == "cli.py" ]]; then
-		cp "${file}" "/mnt/usr/bin/${filename}"
-		continue
+	[[ "${filename}" == *.md || "${filename}" == __pycache__ ]] && continue
+	if [[ -f "${file}" && -x "${file}" ]]; then
+		cp "${file}" "/mnt/usr/bin/${target}" # a program: the command has no extension
+	else
+		cp -r "${file}" "/mnt/usr/bin/${filename}" # a library, config or data folder: keeps its name
 	fi
-
-	cp -r "${file}" "/mnt/usr/bin/${target}"
 done
 cp -r ./chroot.sh /mnt/softwares
 cp -r ./boot.sh /mnt/softwares

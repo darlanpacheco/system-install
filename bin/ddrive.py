@@ -1,36 +1,50 @@
 #!/usr/bin/env python3
+"""Sync the storage with a cloud remote (rclone) and lock/unlock the restricted folder.
 
-import subprocess
+    ddrive status|pull|push|lock|unlock REMOTE STORAGE [-n]
+"""
+
 import sys
 from pathlib import Path
 
-cmd, remote, storage = sys.argv[1:4]
-user = Path.home().name
-restricted = f"{storage}/restricted"
+import cli
 
-filters = [
+FILTERS = [
     "--filter=+ library/musics/**",
     "--filter=- library/**",
     "--filter=- Personal Vault/**",
     "--filter=- .Trash*/**",
 ]
 
-if cmd == "status":
-    subprocess.run(
-        ["sudo", "rclone", "check", f"{remote}:", storage, *filters, "--progress"]
-    )
-    subprocess.run(["sudo", "rclone", "about", f"{remote}:"])
-elif cmd == "pull":
-    subprocess.run(
-        ["sudo", "rclone", "sync", f"{remote}:", storage, *filters, "--progress"]
-    )
-elif cmd == "push":
-    subprocess.run(
-        ["sudo", "rclone", "sync", storage, f"{remote}:", *filters, "--progress"]
-    )
-elif cmd == "lock":
-    subprocess.run(["sudo", "chown", "-R", "root:root", restricted])
-    subprocess.run(["sudo", "chmod", "-R", "700", restricted])
-elif cmd == "unlock":
-    subprocess.run(["sudo", "chown", "-R", f"{user}:{user}", restricted])
-    subprocess.run(["sudo", "chmod", "-R", "755", restricted])
+
+def main():
+    parser = cli.Parser("Cloud storage helper.", "dry-run", "verbose")
+    parser.add("command", choices=["status", "pull", "push", "lock", "unlock"])
+    parser.add("remote", help="rclone remote name")
+    parser.add("storage", help="local storage folder")
+    args = parser.parse()
+
+    user = Path.home().name
+    restricted = f"{args.storage}/restricted"
+    remote = f"{args.remote}:"
+
+    def run(*command):
+        return cli.run(["sudo", *command], args.dry_run)
+
+    if args.command == "status":
+        run("rclone", "check", remote, args.storage, *FILTERS, "--progress")
+        run("rclone", "about", remote)
+    elif args.command == "pull":
+        run("rclone", "sync", remote, args.storage, *FILTERS, "--progress")
+    elif args.command == "push":
+        run("rclone", "sync", args.storage, remote, *FILTERS, "--progress")
+    elif args.command == "lock":
+        run("chown", "-R", "root:root", restricted)
+        run("chmod", "-R", "700", restricted)
+    elif args.command == "unlock":
+        run("chown", "-R", f"{user}:{user}", restricted)
+        run("chmod", "-R", "755", restricted)
+
+
+if __name__ == "__main__":
+    cli.entry(main)

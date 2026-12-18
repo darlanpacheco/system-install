@@ -25,6 +25,9 @@ alias gtc="git commit"
 alias gtp="git push"
 alias gtl="git log"
 
+alias nvim="deditor"
+alias ranger="dexplorer"
+
 terminal() {
     local count="\${1:-1}"
     for ((i=0; i<count; i++)); do
@@ -183,7 +186,7 @@ end
 hl.config({
 	input = {
 		kb_layout = "br",
-		sensitivity = -0.2,
+		sensitivity = -0.5,
 		accel_profile = "flat",
 	},
 
