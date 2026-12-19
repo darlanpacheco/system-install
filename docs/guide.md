@@ -9,6 +9,7 @@ Programs and libraries of the system. A program is an **executable** `bin/x.py`;
 | `deditor` | modal editor modeled on my Neovim setup: `deditor -i FILE [-i FILE...]` or `-i FOLDER` (Find Files there) |
 | `dmenu` | app launcher |
 | `frontend` | library launcher (games, music, video) with gamepad support: `frontend -i LIBRARY [-C list.json]` |
+| `dview` | opens files in the `frontend`, each in the core that reads its extension: `dview -i FILE\|FOLDER\|- [-n] [-j] [--core NAME]` (`-` reads paths from stdin: `find . -name '*.cbz' \| dview -i -`). the frontend opens once; a core that reads many files (the image viewer) gets them all, and Ctrl+L is the next content and Ctrl+J the previous one, changing run in the same window at the ends |
 | `dexplorer` | 3-column file browser: `dexplorer -i FOLDER`, prints the chosen paths (`x=$(dexplorer -i .)`) |
 | `dbar` | status bar (clock, volume, temperatures) |
 | `dmedia` | ffmpeg toolbox, needs a command: `probe`, `video` (one file or a folder), `rename`, `audio` (between audio formats) |
