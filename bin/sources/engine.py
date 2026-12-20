@@ -62,7 +62,7 @@ class JsonSource(Source):
         for item in re.findall(spec["items"], body, re.S):
             f = {k: first(p, item) for k, p in spec["fields"].items()}
             if f.get("title") and f.get("url"):
-                results.append(Result(self.name, clean(f["title"]), html.unescape(f["url"]),
+                results.append(Result(self.name, clean(f["title"]), urllib.parse.urljoin(spec["url"], html.unescape(f["url"])),
                                       clean(f.get("author", "")), clean(f.get("summary", ""))))
         return results
 
@@ -95,7 +95,8 @@ class JsonSource(Source):
             f = {k: first(p, item) for k, p in spec["fields"].items()}
             if f.get("id") and f.get("name"):
                 platforms = {name for marker, name in spec.get("platforms", {}).items() if marker in item}
-                files.append(RemoteFile(f["id"], html.unescape(f["name"]), clean(f.get("size", "")), platforms))
+                name = urllib.parse.unquote(f["name"]) if spec.get("unquote_name") else f["name"]
+                files.append(RemoteFile(f["id"], html.unescape(name), clean(f.get("size", "")), platforms))
         return result, files
 
     def resolve(self, result, file):
