@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import argparse
 import array
 import json
 import math
@@ -8,6 +9,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import wave
 import zlib
@@ -18,8 +20,10 @@ import cli
 import files
 import input
 import modal
+import osk
 import system
 import ui
+from sources.browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
 
 TAB_ORDER = ["roms", "musics", "animes", "movies"]
 IGNORED_FOLDERS = {"projects"}
@@ -32,6 +36,10 @@ NATIVE = "native"
 MINECRAFT = "minecraft"
 MUSIC = "music"
 VIDEO = "video"
+SOURCE = "source"      # a folder of the sources tab
+DOWNLOAD = "download"  # a remote file: Enter downloads it
+MORE = "more"          # next page of a search
+SAVED = "saved"        # something already downloaded
 
 
 RULES = {
@@ -204,7 +212,7 @@ LOG_DIR = CACHE_DIR
 KILL_TIMEOUT = 3.0
 
 HELP = ("ik move  N ik jump  jl/Tab tab  [ ] H L group  Enter open  x close  X close all  / search  "
-        "Esc/Bksp back  o game opts  O global opts  r reload  m sound  c controller  q quit")
+        "s/Start search online  Esc/Bksp back  o game opts  O global opts  r reload  m sound  c controller  q quit")
 OPTIONS_HELP = "i k option  j l value  Enter or Esc close"
 PAD_PAUSED_HELP = "Home or Select+Start closes the game"
 
@@ -443,7 +451,14 @@ def load_tabs(root):
             if entries:
                 tabs[folder] = entries
     folders = sorted(tabs, key=lambda d: (order.get(d.name, len(order)), files.natural_key(d.name)))
-    return [Entry(d.name, d, True) for d in folders], tabs
+    return [*(Entry(d.name, d, True) for d in folders), Entry("sources", SOURCES_TAB, True, kind=SOURCE)], tabs
+
+
+def source_entry(node):
+    """A sources.browse Node as a list row."""
+    kinds = {"folder": SOURCE, "file": DOWNLOAD, "more": MORE, "saved": SAVED}
+    return Entry(node.name, node.path, node.kind == "folder", node.label, platform_color(node.label),
+                 node.info, None, None, kinds[node.kind])
 
 
 # Navigation comes from ui.NAV (through ui.Navigator); this table only has what is specific to the launcher.
@@ -457,6 +472,7 @@ KEYS = {
     "X": "close_all",
     "esc": "back", "backspace": "back",
     "r": "reload",
+    "s": "find",
     "m": "sound",
     "c": "setup",
     "o": "options",
@@ -492,6 +508,10 @@ class App:
         self.sounds = Sounds(self.config.get("sound", True))
         self.pads = input.Gamepads(self.config, save_config)
         self.categories, self.cache = load_tabs(root)
+        self.browser = None
+        self.downloads = []
+        self.osk = None  # the search keyboard while it is open
+        self.osk_source = ""
 
     @property
     def searching(self):
@@ -515,9 +535,27 @@ class App:
 
     def entries(self, path=None):
         path = path or self.cwd
+        if is_virtual(path):  # sources: the network is never touched while drawing, only local lists are built here
+            local = len(path.parts) <= 2 or (self.browser is not None and path in self.browser.queries)
+            if path not in self.cache and local:
+                self.load_virtual(path, quiet=True)
+            return self.cache.get(path, [])
         if path not in self.cache:
             self.cache[path] = load_entries(self.root, path)
         return self.cache[path]
+
+    def load_virtual(self, path, quiet=False):
+        """Fill the rows of a sources folder. False, with a message, if it fails."""
+        try:
+            if self.browser is None:
+                self.browser = Browser(self.root)
+            nodes = self.browser.children(path)
+        except Exception as error:
+            if not quiet:
+                self.fail(f"{path.name}: {error}")
+            return False
+        self.cache[path] = [source_entry(n) for n in nodes]
+        return True
 
     def groups(self):
         names = sorted({e.group for e in self.entries() if e.group}, key=files.natural_key)
@@ -644,6 +682,7 @@ class App:
             self.close(run)
 
     def poll(self):
+        self.poll_downloads()
         now = time.monotonic()
         for run in list(self.running):
             code = run.proc.poll()
@@ -741,6 +780,8 @@ class App:
 
             self.listview.draw(c, self.list_top, 1, self.list_rows, w - 2, items, paint)
 
+        if self.osk:
+            self.osk.draw(c)
         c.refresh()
 
 
@@ -825,12 +866,117 @@ class App:
         self.sounds.play("move")
 
     def open(self, entry):
-        if entry.is_dir:
+        if entry.kind == SAVED:
+            self.message = entry.target
+        elif entry.kind == DOWNLOAD:
+            self.start_download(entry)
+        elif entry.kind == MORE:
+            self.more_results(entry)
+        elif entry.is_dir and is_virtual(entry.path) and entry.path not in self.cache:
+            self.message = f"Loading {entry.name}…"  # the files of a result: one request, because Enter asked for it
+            self.draw()
+            if self.load_virtual(entry.path):
+                self.message = ""
+                self.stack.append(entry.path)
+                self.clear_search()
+                self.sounds.play("enter")
+        elif entry.is_dir:
             self.stack.append(entry.path)
             self.clear_search()
             self.sounds.play("enter")
         else:
             self.launch(entry)
+
+    def find_online(self):
+        """`s` in a source: ask for a text and search it now. Nothing is requested before this."""
+        name = source_of(self.cwd) if self.category == "sources" else ""
+        if not name:
+            self.fail("Open a source first (sources tab, Enter on it)")
+            return
+        if self.browser is None:
+            self.browser = Browser(self.root)
+        if not self.browser.can_search(name):
+            self.fail(f"{name} has no search")
+            return
+        self.osk, self.osk_source = osk.Osk(f"search {name}"), name
+
+    def finish_search(self, text):
+        name, text = self.osk_source, text.strip()
+        if not text:
+            return
+        self.message = f"Searching {name} for “{text}”…"
+        self.draw()
+        try:
+            path = self.browser.search(name, text)
+        except Exception as error:
+            self.fail(f"search failed: {error}")
+            return
+        if not self.load_virtual(path) or not self.cache[path]:
+            self.fail(f"nothing found for “{text}”")
+            return
+        self.stack = [SOURCES_TAB / name, path]
+        self.clear_search()
+        self.message = ""
+        self.sounds.play("enter")
+
+    def feed_osk(self, action):
+        """One action for the open keyboard (from the keyboard or a controller)."""
+        done = self.osk.handle(action)
+        if done == "submit":
+            text, self.osk = self.osk.text, None
+            self.finish_search(text)
+        elif done == "cancel":
+            self.osk = None
+            self.sounds.play("back")
+        elif action != "up" and action != "down":
+            self.sounds.play("move")
+
+    def more_results(self, entry):
+        parent = entry.path.parent
+        self.message = "Loading…"
+        self.draw()
+        try:
+            self.browser.more(parent)
+        except Exception as error:
+            self.fail(f"{error}")
+            return
+        self.load_virtual(parent)
+        self.message = ""
+        self.sounds.play("enter")
+
+    def start_download(self, entry):
+        if any(d["path"] == entry.path and not d["done"] for d in self.downloads):
+            self.fail(f"{entry.name} is already downloading")
+            return
+        job = {"path": entry.path, "name": entry.name, "got": 0, "total": 0, "done": False, "error": "", "target": None}
+
+        def progress(got, total):
+            job["got"], job["total"] = got, total
+
+        def work():
+            try:
+                job["target"] = self.browser.download(entry.path, progress)
+            except Exception as error:
+                job["error"] = str(error)
+            job["done"] = True
+
+        self.downloads.append(job)
+        threading.Thread(target=work, daemon=True).start()
+        self.sounds.play("enter")
+
+    def poll_downloads(self):
+        for job in list(self.downloads):
+            if job["done"]:
+                self.downloads.remove(job)
+                if job["error"]:
+                    self.fail(f"download failed: {job['name']}: {job['error']}")
+                else:
+                    self.cache.pop(SOURCES_TAB / source_of(job["path"]), None)  # it shows up in the source's list now
+                    self.message = f"✓ saved {job['target']}"
+                    self.sounds.play("connect")
+            else:
+                pct = f" {job['got'] * 100 // job['total']}%" if job["total"] else f" {job['got'] >> 20} MB"
+                self.message = f"↓ {job['name']}{pct}"
 
     def close_key(self, items):
         current = self.selected(items)
@@ -906,6 +1052,8 @@ class App:
             self.back()
         elif action == "search":
             self.searching = True
+        elif action == "find":
+            self.find_online()
         elif action == "reload":
             self.reload()
         elif action == "sound":
@@ -988,6 +1136,9 @@ class App:
     def handle_key(self, key):
         self.message = ""
         items = self.visible()
+        if self.osk:
+            self.feed_osk({"enter": "submit", "esc": "cancel", "tab": "right", "shift-tab": "left"}.get(key, key))
+            return False
         if self.binder:
             self.handle_bind_key(key)
             return False
@@ -1020,6 +1171,15 @@ class App:
         if self.binder:
             if code is not None:
                 self.bind_button(pad, code)
+            return False
+        if self.osk:
+            mapped = {"prev_tab": "left", "next_tab": "right", "confirm": "select", "back": "backspace",
+                      "close": "space", "start": "submit", "home": "cancel"}
+            if action in ("up", "down", *mapped):
+                self.feed_osk(mapped.get(action, action))
+            return False
+        if action == "start" and self.category == "sources" and not self.pad_paused():
+            self.find_online()
             return False
         if action is None or action in ("select", "start"):
             return False
@@ -1111,8 +1271,14 @@ def compare(root, list_file):
 
 
 def main():
-    args = cli.parse("ROM launcher for a library folder.", "input", "compare", required=("input",))
+    parser = cli.Parser("ROM launcher for a library folder.", "input", "compare", required=("input",))
+    parser.add("--source", nargs=argparse.REMAINDER, metavar="ARGS",
+               help="downloads, must come last: [name list|files|get [url]] (no name lists the sources)")
+    args = parser.parse()
     root = cli.path(args.input, "dir").resolve()
+    if args.source is not None:
+        from sources.commands import run
+        return run(root, args.source)
     if args.compare:
         return compare(root, args.compare)
     ui.run(lambda c: App(c, root).run(), pads=False)  # the App reads the controllers itself

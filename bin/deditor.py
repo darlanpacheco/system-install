@@ -1061,5 +1061,8 @@ def main(c, paths, config):
 if __name__ == "__main__":
     args = cli.parse("Modal editor modeled on my Neovim setup.", "input", "config", many=("input",), required=("input",))
     config = load_config(args.config)
-    paths = [cli.path(p) for p in args.input]
-    ui.run(lambda c: main(c, paths, config), raw=True)
+    piped = "-" in args.input  # `ls | deditor -i -`: the paths come from the pipe, the keys from the terminal
+    paths = []
+    for value in args.input:
+        paths += [cli.path(line, "any") for line in cli.stdin_lines()] if value == "-" else [cli.path(value)]
+    ui.run(lambda c: main(c, paths, config), raw=True, tty=piped)

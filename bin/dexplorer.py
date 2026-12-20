@@ -9,7 +9,12 @@ import modal
 import ui
 
 
+LISTED = None  # `ls | dexplorer -i -`: names given on the pipe (relative to the current folder) instead of a folder
+
+
 def list_items(path):
+    if LISTED is not None:
+        return [] if path == ".." else LISTED
     return files.list_dir(path)
 
 
@@ -87,6 +92,8 @@ def main(c):
         if event.kind == "move":
             if view.apply(event.value, len(items), event.count):
                 continue
+            if LISTED is not None:
+                continue  # a list has no folders to walk
             if event.value == "left":
                 os.chdir("..")
                 view.cursor = 0
@@ -100,12 +107,17 @@ def main(c):
                 marked.add(get_path(selected))
             return list(marked)
         elif event.value == "q":
-            return [os.getcwd()]
+            return [] if LISTED is not None else [os.getcwd()]
 
 
 if __name__ == "__main__":
-    args = cli.parse("3-column file browser. Prints the chosen paths.", "input", required=("input",))
-    os.chdir(cli.path(args.input, "dir"))
+    args = cli.parse("3-column file browser. Prints the chosen paths. With -i -, browses a list of paths from a pipe.", "input", required=("input",))
+    if args.input == "-":
+        LISTED = [name for name in cli.stdin_lines() if os.path.lexists(name) or cli.warn(f"'{name}' does not exist, skipped")]
+        if not LISTED:
+            cli.die("the list is empty")
+    else:
+        os.chdir(cli.path(args.input, "dir"))
     try:
         result = ui.run(main, tty=True)
     except Exception as error:

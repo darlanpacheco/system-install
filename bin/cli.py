@@ -90,6 +90,13 @@ def path(value, kind=None):
     return found
 
 
+def stdin_lines():
+    """The non-empty lines of a pipe (`ls | tool -i -`). Stops with a clear message if stdin is a terminal."""
+    if sys.stdin.isatty():
+        die("'-i -' reads a list of paths from a pipe, e.g.: ls | " + Path(sys.argv[0]).stem + " -i -")
+    return [line.strip() for line in sys.stdin.read().splitlines() if line.strip()]
+
+
 def entry(main):
     """Run a program's main(); Ctrl-C ends it quietly with the usual code (130). Use it under `__main__`."""
     try:
