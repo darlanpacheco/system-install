@@ -16,46 +16,38 @@ import input
 
 # ---- Theme: the only place in the project that picks colors ----
 # Other files ask for a role by name (ui.style("keyword")) and never for a color. To change the look, edit
-# THEME (role -> palette color), LSP_TOKENS / SYNTAX (what is a keyword, a string...) or the palette in _init_colors.
+# THEME (role -> palette color), LSP_TOKENS / SYNTAX (what is a keyword, a string...) or PALETTE.
 
-# The palette is Neovim's default colorscheme (values read from `nvim` itself). name -> (pair, hex color).
-GREEN, YELLOW, RED, CYAN, BLUE, MAGENTA, GRAY, TEXT, DARK, INK, BRICK, WHITE = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14
-_SELECTED, _CURSORLINE = 11, 12
-_ONLINE = 20  # pair + _ONLINE is the same color on the background of the cursor line
+# The palette is Ranger's: exactly 4 colors (green, blue, red, white) as Ranger renders them in this terminal (measured on screen)
+# (Ranger's default scheme uses ANSI names, not hex). Faded text is white with the "dim" weight, not another color.
+GREEN, RED, BLUE, TEXT = 1, 2, 3, 4
+_SELECTED, _CURSORLINE = 5, 6
+_ONLINE = 20  # pair + _ONLINE is the cursor line's version of the pair
 PALETTE = {
-    GREEN: "#b3f6c0",  # NvimLightGreen: strings, added
-    YELLOW: "#fce094",  # NvimLightYellow: warnings
-    RED: "#ffc0b9",  # NvimLightRed: errors, removed
-    CYAN: "#8cf8f7",  # NvimLightCyan: functions, directories, info
-    BLUE: "#a6dbff",  # NvimLightBlue: properties, hints
-    MAGENTA: "#ffcaff",  # NvimLightMagenta
-    GRAY: "#9b9ea4",  # comments
-    TEXT: "#e0e2ea",  # plain text
-    DARK: "#4f5258",  # NonText
-    INK: "#14161b",  # dark text, for what sits on a light background (the selection)
-    BRICK: "#ac4242",  # the border of the windows
-    WHITE: "#eef1f8",  # NvimLightGrey1: the name of a window
+    GREEN: "#a4bd71",  # bright green: executables, strings, added, good
+    RED: "#a53f40",  # red: errors, removed, the border of the windows
+    BLUE: "#7eb2c1",  # bright blue: folders, functions, info
+    TEXT: "#cfcfd0",  # white: plain text, the selection bar
 }
-CURSORLINE_BG = "#2c2e33"
 
 THEME = {
     # interface
-    "window": BRICK,  # the border of every window (Canvas.box)
-    "window_title": WHITE,  # the name of a window, on its bottom border (brighter than the text around it)
+    "window": RED,  # the border of every window (Canvas.box)
+    "window_title": (TEXT, "bold"),  # the name of a window, on its bottom border
     "good": GREEN,
-    "warn": YELLOW,
+    "warn": TEXT,
     "bad": RED,
-    "info": CYAN,
-    "muted": GRAY,
+    "info": BLUE,
+    "muted": (TEXT, "dim"),
     "window_text": 0,  # the plain text on a window's border (what is on the right, the count being typed)
     "bold": (0, "bold"),  # plain text, emphasized
     "dim": (0, "dim"),  # plain text, faded
-    "caption": (GRAY, "bold"),  # the small text under things: help, totals
-    "alert": (YELLOW, "bold"),  # what asks for attention: a message, a question
+    "caption": (TEXT, "dim"),  # the small text under things: help, totals
+    "alert": (TEXT, "bold"),  # what asks for attention: a message, a question
     "success": (GREEN, "bold"),  # something running
-    "folder": CYAN,
-    "executable": GREEN,  # a file that can be run
-    "filler": DARK,
+    "folder": (BLUE, "bold"),  # bold, like Ranger
+    "executable": (GREEN, "bold"),  # a file that can be run; bold, like Ranger
+    "filler": (TEXT, "dim"),
     "selected": _SELECTED,
     "cursorline": _CURSORLINE,
     # system monitor
@@ -63,20 +55,20 @@ THEME = {
     "up": RED,
     # diagnostics
     "error": RED,
-    "warning": YELLOW,
+    "warning": TEXT,
     "hint": BLUE,
     # git
     "diff_add": GREEN,
-    "diff_change": CYAN,
+    "diff_change": BLUE,
     "diff_delete": RED,
-    "diff_hunk": CYAN,
-    "diff_meta": GRAY,
+    "diff_hunk": BLUE,
+    "diff_meta": (TEXT, "dim"),
     # code
-    "comment": GRAY,
+    "comment": (TEXT, "dim"),
     "keyword": TEXT,
     "string": GREEN,
     "number": TEXT,
-    "function": CYAN,
+    "function": BLUE,
     "type": TEXT,
     "constant": TEXT,
     "operator": TEXT,
@@ -136,9 +128,10 @@ def style(role=0, *flags, online=False, selected=False, bold=False):
         flags += (_WEIGHT[weight],)
     if bold:
         flags += (BOLD,)
-    if selected:
-        pair = _SELECTED  # dark text on light, whatever the role: colors would not read on it
-    elif online and pair <= DARK:
+    if selected or pair == _SELECTED:
+        pair = _SELECTED  # white bar, text in the terminal's background color (reverse video), whatever the role
+        flags += (curses.A_REVERSE,)
+    elif online and pair <= TEXT:
         pair += _ONLINE
     attr = curses.color_pair(pair)
     for f in flags:
@@ -703,25 +696,22 @@ def _nearest_256(color):
 def _init_colors(raw):
     curses.start_color()
     curses.use_default_colors()
-    if curses.COLORS < 256:  # no room for the real colors: the 8 basic ones, same order of meaning
-        basic = {GREEN: 2, YELLOW: 3, RED: 1, CYAN: 6, BLUE: 4, MAGENTA: 5, GRAY: 7, TEXT: 7, DARK: 0, INK: 0, BRICK: 1, WHITE: 7}
-        paint = {pair: basic[pair] for pair in PALETTE}
-        line = -1
+    if curses.COLORS < 256:  # no room for the real colors: the 4 basic ones
+        paint = {GREEN: 2, RED: 1, BLUE: 4, TEXT: 7}
     elif curses.can_change_color():  # the terminal takes exact colors
         paint = {}
-        for n, (pair, color) in enumerate(list(PALETTE.items()) + [(_CURSORLINE, CURSORLINE_BG)]):
+        for n, (pair, color) in enumerate(PALETTE.items()):
             r, g, b = (v * 1000 // 255 for v in _hex(color))
             curses.init_color(200 + n, r, g, b)
             paint[pair] = 200 + n
-        line = paint.pop(_CURSORLINE)
     else:
         paint = {pair: _nearest_256(color) for pair, color in PALETTE.items()}
-        line = _nearest_256(CURSORLINE_BG)
+    curses.assume_default_colors(paint[TEXT], -1)  # plain text (no role) is the palette's white too, not the terminal's own
     for pair, fg in paint.items():
         curses.init_pair(pair, fg, -1)
-        curses.init_pair(pair + _ONLINE, fg, line)
-    curses.init_pair(_SELECTED, paint[INK], paint[TEXT])
-    curses.init_pair(_CURSORLINE, -1, line)
+        curses.init_pair(pair + _ONLINE, fg, -1)
+    curses.init_pair(_SELECTED, paint[TEXT], -1)  # shown in reverse (see style): white bar, dark text
+    curses.init_pair(_CURSORLINE, -1, -1)
 
 
 def run(main, raw=False, tty=False, pads=True):
