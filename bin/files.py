@@ -5,7 +5,14 @@ import re
 import stat
 from pathlib import Path
 
-IGNORE = (".git", "__pycache__", "node_modules", "zig-out", ".zig-cache")  # for walk(ignore=IGNORE)
+IGNORE = (
+    ".git",
+    "__pycache__",
+    "node_modules",
+    "zig-out",
+    ".zig-cache",
+    ".ruff_cache",
+)  # for walk(ignore=IGNORE)
 
 
 def natural_key(text):
@@ -21,7 +28,11 @@ def list_dir(path, hidden=True):
         return []
     return sorted(
         (n for n in names if hidden or not n.startswith(".")),
-        key=lambda n: (not os.path.isdir(os.path.join(path, n)), os.path.splitext(n)[1].lower(), n.lower()),
+        key=lambda n: (
+            not os.path.isdir(os.path.join(path, n)),
+            os.path.splitext(n)[1].lower(),
+            n.lower(),
+        ),
     )
 
 
@@ -37,7 +48,9 @@ def walk(path, hidden=False, ignore=(), limit=None):
     """Every file under a folder, as Paths. ignore: folder names to skip. limit: stop after this many."""
     count = 0
     for folder, dirs, names in os.walk(path):
-        dirs[:] = [d for d in dirs if d not in ignore and (hidden or not d.startswith("."))]
+        dirs[:] = [
+            d for d in dirs if d not in ignore and (hidden or not d.startswith("."))
+        ]
         for name in names:
             if hidden or not name.startswith("."):
                 yield Path(folder) / name
@@ -49,7 +62,9 @@ def walk(path, hidden=False, ignore=(), limit=None):
 def in_folder(path, extensions=None):
     """Files directly inside a folder (sorted), only those with one of the extensions (".mkv"...) if given."""
     return sorted(
-        p for p in children(path, hidden=True) if p.is_file() and (not extensions or p.suffix.lower() in extensions)
+        p
+        for p in children(path, hidden=True)
+        if p.is_file() and (not extensions or p.suffix.lower() in extensions)
     )
 
 
