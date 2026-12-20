@@ -73,6 +73,6 @@ def execute(root, args, source):
     cli.info(f"{file.name} -> {target}")
     if args.dry_run:
         return
-    source.fetch(root, result, file, show)
+    source.fetch(root, result, file, show, lambda text: cli.info(f"\n{text}"))
     print()
     print(target)

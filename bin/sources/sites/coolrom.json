@@ -39,5 +39,14 @@
     "result": "link"
   },
 
+  "pipeline": [
+    {"match": "/roms/ps2/", "steps": [
+      {"extract": true},
+      {"pick": ["cue", "iso", "img"]},
+      {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.chd"},
+      {"keep": true}
+    ]}
+  ],
+
   "destination": "downloads/{source}/{slug}/{slug}{suffix}"
 }

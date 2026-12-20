@@ -35,6 +35,7 @@ STANDARD = {
     "force": ("-f", "--force", {"action": "store_true", "help": "overwrite / skip confirmations"}),
     "yes": ("-y", "--yes", {"action": "store_true", "help": "answer yes to every question"}),
     "json": ("-j", "--json", {"action": "store_true", "help": "machine readable output"}),
+    "favorites": ("-F", "--favorites", {"metavar": "FILE", "help": "list of favorite games (starred)"}),
     "compare": ("-C", "--compare", {"metavar": "FILE", "help": "compare against this list"}),
 }
 RESERVED = {short for short, _, _ in STANDARD.values()} | {"-h"}

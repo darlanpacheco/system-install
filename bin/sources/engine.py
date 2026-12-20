@@ -105,6 +105,13 @@ class JsonSource(Source):
         self.run_steps(spec["steps"], context)
         return context[spec["result"]], {}
 
+    def steps(self, result):
+        """The "pipeline" of the definition whose pattern matches the page url (first match wins)."""
+        for rule in self.spec.get("pipeline", []):
+            if re.search(rule["match"], result.url):
+                return rule["steps"]
+        return []
+
     def destination(self, root, result, file):
         slug = slugify(result.title)
         parts = Path(file.name).suffixes

@@ -212,7 +212,7 @@ LOG_DIR = CACHE_DIR
 KILL_TIMEOUT = 3.0
 
 HELP = ("ik move  N ik jump  jl/Tab tab  [ ] H L group  Enter open  x close  X close all  / search  "
-        "s/Start search online  Esc/Bksp back  o game opts  O global opts  r reload  m sound  c controller  q quit")
+        "s/Start search online  M move saved file  Esc/Bksp back  o game opts  O global opts  r reload  m sound  c controller  q quit")
 OPTIONS_HELP = "i k option  j l value  Enter or Esc close"
 PAD_PAUSED_HELP = "Home or Select+Start closes the game"
 
@@ -258,6 +258,7 @@ class Entry:
     needs: Path = None
     kind: str = ""
     group: str = ""
+    favorite: bool = False
 
 
 @dataclass
@@ -409,6 +410,23 @@ def platform_color(label):
     return ui.label_role(label)
 
 
+FAVORITES = set()  # {(platform folder, file name without extension)}, from the -F list
+
+
+def favorite_key(root, path):
+    """(platform, game) of a file in <library>/roms/<platform>/..., the way the list names it."""
+    parts = path.relative_to(root).parts
+    return (parts[1], path.stem) if len(parts) > 2 and parts[0] == "roms" else None
+
+
+def load_favorites(list_file):
+    try:
+        data = json.loads(Path(list_file).expanduser().read_text())
+        return {(platform, name) for platform, names in data["platforms"].items() for name in names}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        cli.die(f"Invalid list {list_file}: {error}")
+
+
 def file_entry(root, tab, path):
     rule = RULES.get(path.suffix.lower())
     if rule is None:
@@ -433,7 +451,8 @@ def file_entry(root, tab, path):
     else:
         command = [*VIDEO_COMMAND, str(path)]
     label = label or kind
-    return Entry(name, path, False, label, platform_color(label), str(path), command, needs, kind, group)
+    return Entry(name, path, False, label, platform_color(label), str(path), command, needs, kind, group,
+                 favorite_key(root, path) in FAVORITES)
 
 
 def load_entries(root, tab):
@@ -447,9 +466,7 @@ def load_tabs(root):
     tabs = {}
     for folder in files.children(root):
         if folder.is_dir() and folder.name not in IGNORED_FOLDERS:
-            entries = load_entries(root, folder)
-            if entries:
-                tabs[folder] = entries
+            tabs[folder] = load_entries(root, folder)  # an empty folder is still a tab
     folders = sorted(tabs, key=lambda d: (order.get(d.name, len(order)), files.natural_key(d.name)))
     return [*(Entry(d.name, d, True) for d in folders), Entry("sources", SOURCES_TAB, True, kind=SOURCE)], tabs
 
@@ -474,6 +491,7 @@ KEYS = {
     "r": "reload",
     "s": "find",
     "m": "sound",
+    "M": "relocate",
     "c": "setup",
     "o": "options",
     "O": "options_global",
@@ -502,6 +520,7 @@ class App:
         self.confirm_quit = False
         self.binder = None
         self.options_view = None
+        self.mover = None  # the folder picker of `M`: {"source": Path, "folder": Path, "row": int}
         self.message = ""
         self.running = []
         self.config = load_config()
@@ -751,6 +770,11 @@ class App:
         items = self.visible()
         current = self.selected(items)
         title = f"{self.category}/{self.group}" if self.group else self.category
+        if self.mover:
+            c.box(top, 0, h - top, w, "move to")
+            self.draw_mover(h, w)
+            c.refresh()
+            return
         if self.options_view:
             c.box(top, 0, h - top, w, "options")
             self.draw_options(h, w)
@@ -771,7 +795,7 @@ class App:
             def paint(c_, y, x, w_, entry, is_sel):
                 run = None if entry.is_dir else self.running_for(entry)
                 mark = "▶" if run else ("›" if is_sel else " ")
-                name = entry.name + ("/" if entry.is_dir else "")
+                name = ("★ " if entry.favorite else "") + entry.name + ("/" if entry.is_dir else "")
                 name_w = w_ - label_w - 8
                 line = f" {mark} {ui.clip(name, name_w):<{name_w}}"
                 c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else 0))
@@ -817,6 +841,81 @@ class App:
             line = f" {option['key']:<20} ‹ {shown} ›"
             self.c.put(self.list_top + i, 2, ui.clip(line, w - 4), ui.highlight() if i == view["row"] else 0)
         self.c.put(h - 1, 1, OPTIONS_HELP, ui.style("dim"))
+
+    # --- move a saved file to another library folder -------------------------------------------------------
+
+    def open_mover(self, items):
+        entry = self.selected(items)
+        if entry is None or entry.kind != SAVED:
+            self.fail("Select a saved file (sources tab, a source) to move it")
+            return
+        self.mover = {"source": Path(entry.target), "folder": self.root, "row": 0}
+        self.sounds.play("enter")
+
+    def mover_rows(self):
+        """(label, path, action) rows: move here, up, then the subfolders (empty ones too)."""
+        folder = self.mover["folder"]
+        rows = [(f"✓ move here  ({folder.relative_to(self.root) if folder != self.root else '.'})", folder, "here")]
+        if folder != self.root:
+            rows.append((".. up", folder.parent, "open"))
+        rows += [(f"{d.name}/", d, "open") for d in sorted(files.children(folder), key=lambda d: files.natural_key(d.name))
+                 if d.is_dir() and not d.name.startswith(".")]
+        return rows
+
+    def draw_mover(self, h, w):
+        rows = self.mover_rows()
+        view = self.mover
+        view["row"] = min(view["row"], len(rows) - 1)
+        self.c.put(self.list_top, 2, ui.clip(f"{view['source'].name}  →", w - 4), ui.style("dim"))
+        room = max(1, h - self.list_top - 4)
+        start = max(0, min(view["row"] - room // 2, len(rows) - room))
+        for i, (label, _, _) in enumerate(rows[start:start + room], start):
+            self.c.put(self.list_top + 1 + i - start, 2, ui.clip(f" {label}", w - 4), ui.highlight() if i == view["row"] else 0)
+        self.c.put(h - 1, 1, "i k choose  Enter open/move here  Esc up/cancel", ui.style("dim"))
+
+    def handle_mover_action(self, action):
+        view = self.mover
+        rows = self.mover_rows()
+        if action == "up":
+            view["row"] = (view["row"] - 1) % len(rows)
+        elif action == "down":
+            view["row"] = (view["row"] + 1) % len(rows)
+        elif action == "confirm":
+            _, path, kind = rows[min(view["row"], len(rows) - 1)]
+            if kind == "open":
+                view["folder"], view["row"] = path, 0
+                self.sounds.play("enter")
+            else:
+                self.finish_move(path)
+        elif action == "back":
+            if view["folder"] == self.root:
+                self.mover = None
+            else:
+                view["folder"], view["row"] = view["folder"].parent, 0
+            self.sounds.play("back")
+        return False
+
+    def finish_move(self, folder):
+        source = self.mover["source"]
+        self.mover = None
+        target = folder / source.name
+        try:
+            if target.exists():
+                raise FileExistsError(f"{target.name} already exists there")
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(source), str(target))
+            for parent in source.parents:  # drop the item folder it came from if it is empty (stay inside downloads/)
+                if parent.parent.name == "downloads" or parent == self.root or any(parent.iterdir()):
+                    break
+                parent.rmdir()
+        except OSError as error:
+            self.fail(f"move failed: {error}")
+            return
+        self.cache.pop(SOURCES_TAB / source_of(self.cwd), None)
+        self.categories, tabs = load_tabs(self.root)
+        self.cache.update(tabs)
+        self.message = f"✓ moved to {target}"
+        self.sounds.play("connect")
 
     def open_options(self, scope, items):
         entry = self.selected(items) if scope == "game" else None
@@ -948,14 +1047,17 @@ class App:
         if any(d["path"] == entry.path and not d["done"] for d in self.downloads):
             self.fail(f"{entry.name} is already downloading")
             return
-        job = {"path": entry.path, "name": entry.name, "got": 0, "total": 0, "done": False, "error": "", "target": None}
+        job = {"path": entry.path, "name": entry.name, "got": 0, "total": 0, "done": False, "error": "", "target": None, "stage": ""}
 
         def progress(got, total):
             job["got"], job["total"] = got, total
 
+        def stage(text):
+            job["stage"] = text
+
         def work():
             try:
-                job["target"] = self.browser.download(entry.path, progress)
+                job["target"] = self.browser.download(entry.path, progress, stage)
             except Exception as error:
                 job["error"] = str(error)
             job["done"] = True
@@ -974,6 +1076,8 @@ class App:
                     self.cache.pop(SOURCES_TAB / source_of(job["path"]), None)  # it shows up in the source's list now
                     self.message = f"✓ saved {job['target']}"
                     self.sounds.play("connect")
+            elif job["stage"]:
+                self.message = f"⚙ {job['name']}: {job['stage']}…"
             else:
                 pct = f" {job['got'] * 100 // job['total']}%" if job["total"] else f" {job['got'] >> 20} MB"
                 self.message = f"↓ {job['name']}{pct}"
@@ -1060,6 +1164,8 @@ class App:
             self.toggle_sound()
         elif action == "setup":
             self.start_binding()
+        elif action == "relocate":
+            self.open_mover(items)
         elif action == "options":
             self.open_options("game", items)
         elif action == "options_global":
@@ -1142,6 +1248,8 @@ class App:
         if self.binder:
             self.handle_bind_key(key)
             return False
+        if self.mover:
+            return self.handle_mover_action(key_action(key))
         if self.options_view:
             return self.handle_options_action(key_action(key))
         if self.confirm_quit:
@@ -1183,6 +1291,8 @@ class App:
             return False
         if action is None or action in ("select", "start"):
             return False
+        if self.mover:
+            return self.handle_mover_action(action)
         if self.options_view:
             return self.handle_options_action(action)
         if self.confirm_quit:
@@ -1271,7 +1381,7 @@ def compare(root, list_file):
 
 
 def main():
-    parser = cli.Parser("ROM launcher for a library folder.", "input", "compare", required=("input",))
+    parser = cli.Parser("ROM launcher for a library folder.", "input", "compare", "favorites", required=("input",))
     parser.add("--source", nargs=argparse.REMAINDER, metavar="ARGS",
                help="downloads, must come last: [name list|files|get [url]] (no name lists the sources)")
     args = parser.parse()
@@ -1281,6 +1391,8 @@ def main():
         return run(root, args.source)
     if args.compare:
         return compare(root, args.compare)
+    if args.favorites:
+        FAVORITES.update(load_favorites(args.favorites))
     ui.run(lambda c: App(c, root).run(), pads=False)  # the App reads the controllers itself
 
 

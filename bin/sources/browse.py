@@ -122,6 +122,6 @@ class Browser:
             nodes.append(Node(file.name, node_path, FILE, ", ".join(sorted(file.platforms)), file.size))
         return nodes
 
-    def download(self, path, progress=None):
+    def download(self, path, progress=None, stage=None):
         source, result, file = self.files[Path(path)]
-        return source.fetch(self.library, result, file, progress)
+        return source.fetch(self.library, result, file, progress, stage)

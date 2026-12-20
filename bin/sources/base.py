@@ -4,6 +4,8 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .pipeline import run_steps
+
 
 @dataclass
 class Result:
@@ -51,7 +53,13 @@ class Source:
         suffix = Path(file.name).suffix
         return Path(root) / "downloads" / self.name / slugify(result.title) / f"{slugify(result.title)}{suffix}"
 
-    def fetch(self, root, result, file, progress=None):
-        """Resolve, download and save one file where `destination` says. Returns the saved path."""
+    def steps(self, result):
+        """Post-download steps (see pipeline.py) for this result. None by default."""
+        return []
+
+    def fetch(self, root, result, file, progress=None, stage=None):
+        """Resolve, download, save where `destination` says, then run the pipeline. Returns the final path."""
         url, headers = self.resolve(result, file)
-        return self.session.download(url, self.destination(root, result, file), headers, progress)
+        saved = self.session.download(url, self.destination(root, result, file), headers, progress)
+        steps = self.steps(result)
+        return run_steps(steps, saved, slugify(result.title), stage) if steps else saved
