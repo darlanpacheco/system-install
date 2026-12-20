@@ -51,7 +51,7 @@ class Source:
     def destination(self, root, result, file):
         """Where the file is saved and what it is called. Override to rename."""
         suffix = Path(file.name).suffix
-        return Path(root) / "downloads" / self.name / slugify(result.title) / f"{slugify(result.title)}{suffix}"
+        return Path(root) / self.name / slugify(result.title) / f"{slugify(result.title)}{suffix}"
 
     def steps(self, result):
         """Post-download steps (see pipeline.py) for this result. None by default."""

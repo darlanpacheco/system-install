@@ -9,6 +9,10 @@ import json
 import pkgutil
 from pathlib import Path
 
+import cli
+
+DOWNLOADS = cli.data_dir("arcadia") / "sources"  # <DOWNLOADS>/<source>/<item>/<file>: never inside a library
+
 _SKIP = {"base", "net", "cli", "engine", "browse"}
 
 

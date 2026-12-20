@@ -54,7 +54,5 @@
       {"post": "{url}/file/{file_id}?source=game_download&after_download_lightbox=1&as_props=1", "form": {"csrf_token": "{csrf}"}, "json": {"download_url": "url"}}
     ],
     "result": "download_url"
-  },
-
-  "destination": "downloads/{source}/{slug}/{slug}{suffix}"
+  }
 }

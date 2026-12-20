@@ -113,6 +113,8 @@ class JsonSource(Source):
         return []
 
     def destination(self, root, result, file):
+        if "destination" not in self.spec:
+            return super().destination(root, result, file)
         slug = slugify(result.title)
         parts = Path(file.name).suffixes
         suffix = "".join(parts[-2:] if len(parts) > 1 and parts[-2] == ".tar" else parts[-1:])

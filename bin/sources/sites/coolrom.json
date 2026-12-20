@@ -46,7 +46,5 @@
       {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.chd"},
       {"keep": true}
     ]}
-  ],
-
-  "destination": "downloads/{source}/{slug}/{slug}{suffix}"
+  ]
 }

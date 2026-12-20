@@ -180,6 +180,10 @@ def config_dir(app):
     return Path(os.environ.get("XDG_CONFIG_HOME", "~/.config")).expanduser() / app
 
 
+def data_dir(app):
+    return Path(os.environ.get("XDG_DATA_HOME", "~/.local/share")).expanduser() / app
+
+
 def cache_dir(app):
     return Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")).expanduser() / app
 

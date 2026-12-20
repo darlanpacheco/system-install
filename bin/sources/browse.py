@@ -39,7 +39,7 @@ def source_of(path):
 
 class Browser:
     def __init__(self, library):
-        self.library = Path(library)
+        self.root = Path(library)
         self.factories = discover()
         self.live = {}      # source name -> instance (one session each)
         self.queries = {}   # search path -> (source name, text)
@@ -65,19 +65,20 @@ class Browser:
         parts = path.parts
         if len(parts) == 1:
             return [Node(n, ROOT / n, FOLDER, self.source(n).description) for n in sorted(self.factories)]
-        if len(parts) == 2:
-            return self.saved(path, parts[1])
         return []
 
-    def saved(self, path, name):
-        """What is already on disk for a source: <library>/downloads/<source>/<item>/<file>."""
-        base = self.library / "downloads" / name
-        nodes = []
-        for file in sorted(base.rglob("*")) if base.is_dir() else []:
-            if file.is_file() and file.suffix != ".part":
-                nodes.append(Node(file.parent.name if file.parent != base else file.stem,
-                                  path / slugify(str(file.relative_to(base))), SAVED, file.suffix.lstrip("."), str(file)))
-        return nodes
+    def crumb(self, path):
+        """Where a virtual path is, in words: sources/coolrom/“gta”/Grand Theft Auto…"""
+        path, names = Path(path), []
+        for i in range(1, len(path.parts) + 1):
+            here = Path(*path.parts[:i])
+            if here in self.queries:
+                names.append(f"“{self.queries[here][1]}”")
+            elif here in self.items:
+                names.append(self.items[here][1].title)
+            else:
+                names.append(here.name.lstrip("@"))
+        return "/".join(names)
 
     def search(self, name, text):
         """Run a search now (network). Returns the virtual path of its results."""
@@ -124,4 +125,4 @@ class Browser:
 
     def download(self, path, progress=None, stage=None):
         source, result, file = self.files[Path(path)]
-        return source.fetch(self.library, result, file, progress, stage)
+        return source.fetch(self.root, result, file, progress, stage)

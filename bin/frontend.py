@@ -23,6 +23,7 @@ import modal
 import osk
 import system
 import ui
+from sources import DOWNLOADS
 from sources.browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
 
 TAB_ORDER = ["roms", "musics", "animes", "movies"]
@@ -420,7 +421,10 @@ FAVORITES = set()  # {(platform folder, file name without extension)}, from the 
 
 def favorite_key(root, path):
     """(platform, game) of a file in <library>/roms/<platform>/..., the way the list names it."""
-    parts = path.relative_to(root).parts
+    try:
+        parts = path.relative_to(root).parts
+    except ValueError:  # not in the library (a source's own folder)
+        return None
     return (parts[1], path.stem) if len(parts) > 2 and parts[0] == "roms" else None
 
 
@@ -479,8 +483,10 @@ def load_tabs(root):
 def source_entry(node):
     """A sources.browse Node as a list row."""
     kinds = {"folder": SOURCE, "file": DOWNLOAD, "more": MORE, "saved": SAVED}
-    return Entry(node.name, node.path, node.kind == "folder", node.label, platform_color(node.label),
-                 node.info, None, None, kinds[node.kind])
+    remote = node.kind == "file"  # on the site, not on disk: Enter downloads it
+    label = f"↓ {node.info}".strip() if remote else node.label
+    return Entry(("↓ " if remote else "") + node.name, node.path, node.kind == "folder", label,
+                 platform_color(node.label), node.info, None, None, kinds[node.kind])
 
 
 # Navigation comes from ui.NAV (through ui.Navigator); this table only has what is specific to the launcher.
@@ -568,11 +574,28 @@ class App:
             self.cache[path] = load_entries(self.root, path)
         return self.cache[path]
 
+    def source_folder(self, name):
+        """The folder of a source, read like a library folder (created when missing). What is not a known
+        type is listed too (an archive, a partial download), so nothing downloaded is ever hidden."""
+        folder = DOWNLOADS / name
+        folder.mkdir(parents=True, exist_ok=True)
+        entries = load_entries(self.root, folder)
+        known = {e.path for e in entries}
+        for file in sorted(files.walk(folder), key=lambda p: files.natural_key(p.name)):
+            if file not in known:
+                label = "partial" if file.suffix == ".part" else file.suffix.lstrip(".")
+                entries.append(Entry(file.name, file, False, label, 0, str(file), kind=SAVED, group=file.parent.name
+                                     if file.parent != folder else ""))
+        return entries
+
     def load_virtual(self, path, quiet=False):
         """Fill the rows of a sources folder. False, with a message, if it fails."""
+        if len(path.parts) == 2:  # <source>: the real folder on disk
+            self.cache[path] = self.source_folder(path.parts[1])
+            return True
         try:
             if self.browser is None:
-                self.browser = Browser(self.root)
+                self.browser = Browser(DOWNLOADS)
             nodes = self.browser.children(path)
         except Exception as error:
             if not quiet:
@@ -775,6 +798,8 @@ class App:
         items = self.visible()
         current = self.selected(items)
         title = f"{self.category}/{self.group}" if self.group else self.category
+        if is_virtual(self.cwd) and self.browser is not None:
+            title = self.browser.crumb(self.cwd)
         if self.mover:
             c.box(top, 0, h - top, w, "move to")
             self.draw_mover(h, w)
@@ -851,8 +876,8 @@ class App:
 
     def open_mover(self, items):
         entry = self.selected(items)
-        if entry is None or entry.kind != SAVED:
-            self.fail("Select a saved file (sources tab, a source) to move it")
+        if entry is None or entry.is_dir or DOWNLOADS not in Path(entry.target or "/").parents:
+            self.fail("Select a downloaded file (sources tab, a source) to move it")
             return
         self.mover = {"source": Path(entry.target), "folder": self.root, "row": 0}
         self.sounds.play("enter")
@@ -909,10 +934,9 @@ class App:
                 raise FileExistsError(f"{target.name} already exists there")
             folder.mkdir(parents=True, exist_ok=True)
             shutil.move(str(source), str(target))
-            for parent in source.parents:  # drop the item folder it came from if it is empty (stay inside downloads/)
-                if parent.parent.name == "downloads" or parent == self.root or any(parent.iterdir()):
-                    break
-                parent.rmdir()
+            item = source.parent  # DOWNLOADS/<source>/<item>: drop the item folder if it is empty now
+            if item.parent.parent == DOWNLOADS and not any(item.iterdir()):
+                item.rmdir()
         except OSError as error:
             self.fail(f"move failed: {error}")
             return
@@ -998,7 +1022,7 @@ class App:
             self.fail("Open a source first (sources tab, Enter on it)")
             return
         if self.browser is None:
-            self.browser = Browser(self.root)
+            self.browser = Browser(DOWNLOADS)
         if not self.browser.can_search(name):
             self.fail(f"{name} has no search")
             return

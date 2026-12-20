@@ -5,7 +5,7 @@ import json
 
 import cli
 
-from . import discover
+from . import DOWNLOADS, discover
 from .net import show
 
 
@@ -69,10 +69,10 @@ def execute(root, args, source):
     if len(chosen) != 1:
         cli.die(f"{len(chosen)} files match; narrow with --file N or --platform")
     file = chosen[0]
-    target = source.destination(root, result, file)
+    target = source.destination(DOWNLOADS, result, file)
     cli.info(f"{file.name} -> {target}")
     if args.dry_run:
         return
-    source.fetch(root, result, file, show, lambda text: cli.info(f"\n{text}"))
+    source.fetch(DOWNLOADS, result, file, show, lambda text: cli.info(f"\n{text}"))
     print()
     print(target)
