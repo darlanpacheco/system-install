@@ -1,6 +1,6 @@
 {
   "name": "romhustler",
-  "description": "RomHustler (search by name, guest download)",
+  "description": "RomHustler",
   "delay": 2,
 
   "list": {
@@ -60,7 +60,30 @@
       "match": "/rom/",
       "steps": [
         { "extract": true },
-        { "pick": ["gba", "gbc", "gb", "nes", "sfc", "smc", "z64", "n64", "v64", "nds", "3ds", "md", "gen", "smd", "sms", "gg", "pce", "32x", "gcm", "iso"] },
+        {
+          "pick": [
+            "gba",
+            "gbc",
+            "gb",
+            "nes",
+            "sfc",
+            "smc",
+            "z64",
+            "n64",
+            "v64",
+            "nds",
+            "3ds",
+            "md",
+            "gen",
+            "smd",
+            "sms",
+            "gg",
+            "pce",
+            "32x",
+            "gcm",
+            "iso"
+          ]
+        },
         { "rename": "{slug}{suffix}" }
       ]
     }

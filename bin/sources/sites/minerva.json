@@ -1,0 +1,17 @@
+{
+  "name": "minerva",
+  "description": "Minerva dump on disk (copied, not downloaded)",
+
+  "local": {
+    "root": "/home/darlan/Downloads/hd2/Minerva_Myrient",
+    "cores": "/home/darlan/Downloads/hd/library/projects/frontend/src/cores",
+    "platforms": {
+      "capcom-cps2": { "folder": "FinalBurn Neo/arcade", "as": ".cps2", "sets": true },
+      "capcom-cps3": { "folder": "FinalBurn Neo/arcade", "as": ".cps3", "sets": true },
+      "snk-neogeo": { "folder": "FinalBurn Neo/arcade", "as": ".neo", "sets": true, "needs": [1, 3, 4, 5] },
+      "nintendo-64": { "folder": "No-Intro/Nintendo - Nintendo 64 (BigEndian)", "as": ".z64", "extract": "z64" },
+      "nintendo-super": { "folder": "No-Intro/Nintendo - Super Nintendo Entertainment System", "as": ".sfc", "extract": "sfc" },
+      "nintendo-gba": { "folder": "No-Intro/Nintendo - Game Boy Advance", "as": ".gba", "extract": "gba" }
+    }
+  }
+}

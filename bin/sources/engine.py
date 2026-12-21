@@ -108,7 +108,8 @@ class JsonSource(Source):
         spec = self.spec["resolve"]
         context = {**result.context, "file_id": file.id, "file_name": file.name}
         self.run_steps(spec["steps"], context)
-        return context[spec["result"]], {}
+        # a site may leave spaces and such raw in a link; keep what is already %-encoded
+        return urllib.parse.quote(html.unescape(context[spec["result"]]), safe=":/?&=%#+@,;~"), {}
 
     def steps(self, result):
         """The "pipeline" of the definition whose pattern matches the page url (first match wins)."""

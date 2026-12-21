@@ -30,6 +30,27 @@ def _log_path():
     return LOG
 
 
+def ccd_to_cue(ccd):
+    """A CloneCD image (.ccd + .img) as a .cue chdman reads: one raw 2352-byte file, a TRACK per [TRACK n]."""
+    image = ccd.with_suffix(".img")
+    if not image.exists():
+        raise RuntimeError(f"{ccd.name}: the .img next to it is missing")
+    text = ccd.read_text(errors="replace")
+    audio = {int(point, 16) for point, control in re.findall(r"Point=0x([0-9a-fA-F]+)\s+ADR=\S+\s+Control=0x([0-9a-fA-F]+)", text)
+             if int(control, 16) & 4 == 0}
+    lines = [f'FILE "{image.name}" BINARY']
+    for number, body in re.findall(r"\[TRACK (\d+)\](.*?)(?=\n\[|\Z)", text, re.S):
+        mode = int(re.search(r"MODE=(\d)", body).group(1)) if "MODE=" in body else 1
+        lba = max(0, int(re.search(r"INDEX 1=(-?\d+)", body).group(1)))
+        kind = "AUDIO" if int(number) in audio else f"MODE{1 if mode == 1 else 2}/2352"
+        lines += [f"  TRACK {int(number):02d} {kind}",
+                  f"    INDEX 01 {lba // 4500:02d}:{lba // 75 % 60:02d}:{lba % 75:02d}"]
+    cue = ccd.with_suffix(".cue")
+    cue.write_text("\n".join(lines) + "\n")
+    log(f"ccd: {ccd.name} -> {cue.name}")
+    return cue
+
+
 def repair_cue(cue):
     """A .cue whose FILE lines name files that are not there (the archive renamed them): point them at the
     files of the same extension that no line matches, in name order."""
@@ -76,6 +97,8 @@ def run_steps(steps, saved, slug, stage=None):
             if not found:
                 raise RuntimeError(f"nothing like {'/'.join(step['pick'])} after extracting")
             current = max(found, key=lambda p: p.stat().st_size)
+            if current.suffix.lower() == ".ccd":
+                current = ccd_to_cue(current)
             if current.suffix.lower() == ".cue":
                 repair_cue(current)
         elif "rename" in step:

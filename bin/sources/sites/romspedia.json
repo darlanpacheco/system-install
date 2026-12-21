@@ -1,0 +1,89 @@
+{
+  "name": "romspedia",
+  "description": "Romspedia",
+  "delay": 2,
+
+  "list": {
+    "url": "https://www.romspedia.com/search",
+    "query": { "search_term_string": "{query}" },
+    "items": "<a href=\"/roms/[^/\"]+/[^\"]+\" title=\"[^\"]*\">.*?class=\"btn btn-info1 btn-xs emulator\"[^>]*>[^<]*</a>",
+    "fields": {
+      "title": "<h2 class=\"roms-title\">(.*?)</h2>",
+      "url": "^<a href=\"(/roms/[^\"]+)\"",
+      "author": "class=\"btn btn-info1 btn-xs emulator\"[^>]*>([^<]*)</a>",
+      "summary": "class=\"down-number\">(\\d+)"
+    }
+  },
+
+  "search": {},
+
+  "files": {
+    "steps": [
+      {
+        "get": "{url}",
+        "capture": {
+          "title": "<h2 class=\"main-title-big\">(.*?) ROM Download",
+          "page": "id=\"btnDownload\" href=\"(/roms/[^\"]+/download\\?speed=fast)\""
+        }
+      },
+      { "get": "https://www.romspedia.com{page}" }
+    ],
+    "title_var": "title",
+    "items": "href=\"https://downloads\\.romspedia\\.com/roms/[^\"]+\"",
+    "unquote_name": true,
+    "fields": {
+      "id": "href=\"(https://downloads\\.romspedia\\.com/roms/[^\"]+)\"",
+      "name": "downloads\\.romspedia\\.com/roms/([^\"]+)\""
+    }
+  },
+
+  "resolve": {
+    "steps": [],
+    "result": "file_id"
+  },
+
+  "pipeline": [
+    {
+      "match": "/roms/playstation-[12]/",
+      "steps": [
+        { "extract": true },
+        { "pick": ["cue", "iso", "ccd", "img"] },
+        {
+          "run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"],
+          "output": "{slug}.chd"
+        }
+      ]
+    },
+    {
+      "match": "/roms/",
+      "steps": [
+        { "extract": true },
+        {
+          "pick": [
+            "gba",
+            "gbc",
+            "gb",
+            "nes",
+            "sfc",
+            "smc",
+            "z64",
+            "n64",
+            "v64",
+            "nds",
+            "3ds",
+            "md",
+            "gen",
+            "smd",
+            "sms",
+            "gg",
+            "pce",
+            "32x",
+            "gcm",
+            "iso"
+          ]
+        },
+        { "rename": "{slug}{suffix}" }
+      ]
+    }
+  ]
+}
