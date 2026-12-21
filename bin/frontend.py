@@ -13,7 +13,7 @@ import threading
 import time
 import wave
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cli
@@ -22,8 +22,10 @@ import input
 import modal
 import osk
 import system
+import trash
 import ui
-from sources import folder as sources_folder
+import viewer
+from sources import discover as source_names, folder as sources_folder
 from sources.browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
 
 TAB_ORDER = ["roms", "musics", "animes", "movies"]
@@ -41,6 +43,7 @@ SOURCE = "source"      # a folder of the sources tab
 DOWNLOAD = "download"  # a remote file: Enter downloads it
 MORE = "more"          # next page of a search
 SAVED = "saved"        # something already downloaded
+MISSING = "missing"    # on the -F list but not in the library: shown faded, so what is lacking can be seen
 
 
 RULES = {
@@ -56,11 +59,11 @@ RULES = {
     ".chd": (CORE, "sony-ps2"),
     ".tar": (CORE, "sony-ps4"),
     ".cbz": (CORE, "file-cbz"),
-    ".jpg": (CORE, "file-image"),
-    ".jpeg": (CORE, "file-image"),
-    ".png": (CORE, "file-image"),
-    ".webp": (CORE, "file-image"),
-    ".gif": (CORE, "file-image"),
+    ".jpg": (CORE, "file-jpg"),
+    ".jpeg": (CORE, "file-jpg"),
+    ".png": (CORE, "file-png"),
+    ".webp": (CORE, "file-webp"),
+    ".gif": (VIDEO, None),
     ".pc": (NATIVE, None),
     ".minecraft": (MINECRAFT, "install"),
     ".modpack": (MINECRAFT, "modpack"),
@@ -71,9 +74,10 @@ RULES = {
     ".flac": (MUSIC, None),
     ".opus": (MUSIC, None),
     ".m4a": (MUSIC, None),
-    ".mkv": (VIDEO, None),
-    ".mp4": (VIDEO, None),
-    ".webm": (VIDEO, None),
+    ".mkv": (CORE, "file-mkv"),
+    ".webm": (CORE, "file-webm"),
+    ".mp4": (CORE, "file-mp4"),
+    ".m4v": (CORE, "file-mp4"),
     ".avi": (VIDEO, None),
     ".mov": (VIDEO, None),
 }
@@ -217,8 +221,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 LOG_DIR = CACHE_DIR
 KILL_TIMEOUT = 3.0
 
-HELP = ("ik move  N ik jump  jl/Tab tab  [ ] H L group  Enter open  x close  X close all  / search  "
-        "s/Start search online  M move saved file  Esc/Bksp back  o game opts  O global opts  r reload  m sound  c controller  q quit")
+HELP = "ik move  jl tab  Enter open  x close  X close all  M move  d delete  / search  s online  o options  q quit"
 OPTIONS_HELP = "i k option  j l value  Enter or Esc close"
 PAD_PAUSED_HELP = "Home or Select+Start closes the game"
 
@@ -464,8 +467,18 @@ def file_entry(root, tab, path):
                  favorite_key(root, path) in FAVORITES)
 
 
+def missing_entries(root, tab, entries):
+    """The games of the -F list that are not in this folder (only the roms folder has them), as faded rows."""
+    if tab != root / "roms":
+        return []
+    have = {favorite_key(root, e.path) for e in entries}
+    return [Entry(name, tab / platform / name, False, platform, "dim", "", None, None, MISSING, platform, True)
+            for platform, name in sorted(FAVORITES - have)]
+
+
 def load_entries(root, tab):
     entries = [e for e in (file_entry(root, tab, f) for f in files.walk(tab)) if e]
+    entries += missing_entries(root, tab, entries)
     entries.sort(key=lambda e: (files.natural_key(e.name), e.label))
     return entries
 
@@ -503,6 +516,8 @@ KEYS = {
     "s": "find",
     "m": "sound",
     "M": "relocate",
+    "d": "delete",
+    "D": "delete_group",
     "c": "setup",
     "o": "options",
     "O": "options_global",
@@ -525,11 +540,13 @@ class App:
         self.chips = ui.ListView(horizontal=True)  # the groups of the category, on one row
         self.list_top, self.list_rows = 4, 10  # first row and height of the list, set when drawing
         self.sub = {}
+        self.source_names = list(source_names())  # the groups of the sources tab
         self.stack = []
         self.cat = 0
         self.vim = modal.Modal(insert_keys=("/",))  # insert mode = the search field
         self.query = ""
         self.confirm_quit = False
+        self.confirm_delete = None  # (path, text) waiting for y
         self.binder = None
         self.options_view = None
         self.mover = None  # the folder picker of `M`: {"source": Path, "folder": Path, "row": int}
@@ -591,6 +608,10 @@ class App:
 
     def load_virtual(self, path, quiet=False):
         """Fill the rows of a sources folder. False, with a message, if it fails."""
+        if len(path.parts) == 1:  # the tab: everything saved, each source a group like the folders of the other tabs
+            self.cache[path] = [replace(e, group=name) for name in sorted(self.source_names)
+                                for e in self.source_folder(name)]
+            return True
         if len(path.parts) == 2:  # <source>: the real folder on disk
             self.cache[path] = self.source_folder(path.parts[1])
             return True
@@ -606,6 +627,8 @@ class App:
         return True
 
     def groups(self):
+        if self.cwd == SOURCES_TAB:  # every source is a group, also the ones with nothing saved yet
+            return ["all", *sorted(self.source_names)]
         names = sorted({e.group for e in self.entries() if e.group}, key=files.natural_key)
         return ["all", *names] if names else []
 
@@ -694,7 +717,7 @@ class App:
             if run.category == self.category:
                 self.close(run)
 
-        command = list(entry.command)
+        command = self.folder_command(entry) or list(entry.command)
         if entry.kind == CORE:
             overrides = self.config.get("options", {}).get(entry.target, {})
             command += [f"--{key.lower()}={value}" for key, value in overrides.items()]
@@ -717,6 +740,23 @@ class App:
         self.running.append(Running(entry, self.category, proc, log))
         self.message = f"▶ {entry.name}"
         self.sounds.play("launch")
+
+    def folder_command(self, entry):
+        """A file viewer (file-*) opens the whole list on screen, not just the file: Ctrl+L is the next content and
+        Ctrl+J the previous one, in the same window. It starts at this file; the files before it come after the end."""
+        def reader(e):
+            return e.kind == CORE and e.needs and e.needs.stem.startswith("file-")
+        if not reader(entry):
+            return None
+        cores = viewer.read_cores(self.root / CORES)
+        items = [(str(e.path), e.needs.stem) for e in self.visible() if reader(e) and e.needs.stem in cores]
+        start = next((i for i, (path, _) in enumerate(items) if path == str(entry.path)), None)
+        if start is None:
+            return None
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        runs_file = LOG_DIR / f"{self.category}.runs"
+        runs_file.write_text(viewer.runs_text(viewer.runs(items[start:] + items[:start], cores), self.root / CORES))
+        return ["mangohud", str(self.root / EMULATOR), "--runs", str(runs_file)]
 
     def close(self, run):
         if run.deadline:
@@ -826,10 +866,11 @@ class App:
             def paint(c_, y, x, w_, entry, is_sel):
                 run = None if entry.is_dir else self.running_for(entry)
                 mark = "▶" if run else ("›" if is_sel else " ")
-                name = ("★ " if entry.favorite else "") + entry.name + ("/" if entry.is_dir else "")
+                name = ("☆ " if entry.kind == MISSING else "★ " if entry.favorite else "") + entry.name + ("/" if entry.is_dir else "")
                 name_w = w_ - label_w - 8
                 line = f" {mark} {ui.clip(name, name_w):<{name_w}}"
-                c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else 0))
+                faded = ui.style("dim") if entry.kind == MISSING else 0
+                c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else faded))
                 label_attr = ui.style(entry.color or "dim", bold=True)
                 c_.put(y, x + w_ - label_w - 2, f"{entry.label:>{label_w}}", label_attr)
 
@@ -847,6 +888,8 @@ class App:
             return f"Controller {step + 1}/{len(BIND_STEPS)}: press {BIND_STEPS[step][1]}  Space skip  Esc cancel", "bold"
         if self.confirm_quit:
             return "Quit and close what is running?  y yes  n no  Esc cancel", "bold"
+        if self.confirm_delete:
+            return f"Move {self.confirm_delete[1]} to the trash?  y yes  n no  Esc cancel", "bold"
         if self.message:
             return self.message, "bold"
         if self.searching or self.query:
@@ -872,6 +915,49 @@ class App:
             line = f" {option['key']:<20} ‹ {shown} ›"
             self.c.put(self.list_top + i, 2, ui.clip(line, w - 4), ui.highlight() if i == view["row"] else 0)
         self.c.put(h - 1, 1, OPTIONS_HELP, ui.style("dim"))
+
+    # --- delete: anything listed goes to the trash (dtrash restore brings it back) ------------------------------
+
+    def ask_delete(self, entry):
+        if entry is None:
+            return
+        if entry.kind in (DOWNLOAD, MORE) or is_virtual(entry.path) or not entry.path.exists():
+            self.fail("That is not on the disk, there is nothing to delete")
+        elif self.running_for(entry):
+            self.fail(f"{entry.name} is running: close it first (x)")
+        else:
+            self.confirm_delete = (entry.path, entry.name)
+
+    def group_folder(self):
+        """The folder of the group (chip) being shown: library/<tab>/<group>, or sources/<source>."""
+        if not self.group or self.stack:
+            return None
+        return self.sources / self.group if self.cwd == SOURCES_TAB else self.cwd / self.group
+
+    def ask_delete_group(self):
+        folder = self.group_folder()
+        if folder is None or not folder.is_dir():
+            self.fail("Pick a group first ([ ] or H L): d deletes the selected item, D the whole group")
+            return
+        count = sum(1 for e in self.visible() if not e.is_dir)
+        self.confirm_delete = (folder, f"the whole group {self.group} ({count} items)")
+
+    def answer_delete(self, yes):
+        path, _ = self.confirm_delete
+        self.confirm_delete = None
+        if not yes:
+            return
+        try:
+            trash.send(path)
+            item = path.parent  # <library>/sources/<source>/<item>: drop the item folder if it is empty now
+            if item.parent.parent == self.sources and item.is_dir() and not any(item.iterdir()):
+                item.rmdir()
+        except (OSError, ValueError) as error:
+            self.fail(f"delete failed: {error}")
+            return
+        self.reload()
+        self.message = f"✓ {path.name} moved to the trash (dtrash restore)"
+        self.sounds.play("back")
 
     # --- move a saved file to another library folder -------------------------------------------------------
 
@@ -942,6 +1028,7 @@ class App:
             self.fail(f"move failed: {error}")
             return
         self.cache.pop(SOURCES_TAB / source_of(self.cwd), None)
+        self.cache.pop(SOURCES_TAB, None)
         self.categories, tabs = load_tabs(self.root)
         self.cache.update(tabs)
         self.message = f"✓ moved to {target}"
@@ -995,7 +1082,9 @@ class App:
         self.sounds.play("move")
 
     def open(self, entry):
-        if entry.kind == SAVED:
+        if entry.kind == MISSING:
+            self.message = f"Missing: {entry.label}/{entry.name} is on the list but not in the library (sources tab: s to search)"
+        elif entry.kind == SAVED:
             self.message = entry.target
         elif entry.kind == DOWNLOAD:
             self.start_download(entry)
@@ -1018,9 +1107,9 @@ class App:
 
     def find_online(self):
         """`s` in a source: ask for a text and search it now. Nothing is requested before this."""
-        name = source_of(self.cwd) if self.category == "sources" else ""
+        name = (source_of(self.cwd) or self.group) if self.category == "sources" else ""
         if not name:
-            self.fail("Open a source first (sources tab, Enter on it)")
+            self.fail("Pick a source first (sources tab, [ ] or H L)")
             return
         if self.browser is None:
             self.browser = Browser(self.sources)
@@ -1043,7 +1132,7 @@ class App:
         if not self.load_virtual(path) or not self.cache[path]:
             self.fail(f"nothing found for “{text}”")
             return
-        self.stack = [SOURCES_TAB / name, path]
+        self.stack = [path]
         self.clear_search()
         self.message = ""
         self.sounds.play("enter")
@@ -1104,6 +1193,7 @@ class App:
                     self.fail(f"download failed: {job['name']}: {job['error']}")
                 else:
                     self.cache.pop(SOURCES_TAB / source_of(job["path"]), None)  # it shows up in the source's list now
+                    self.cache.pop(SOURCES_TAB, None)
                     self.message = f"✓ saved {job['target']}"
                     self.sounds.play("connect")
             elif job["stage"]:
@@ -1196,6 +1286,10 @@ class App:
             self.start_binding()
         elif action == "relocate":
             self.open_mover(items)
+        elif action == "delete":
+            self.ask_delete(self.selected(items))
+        elif action == "delete_group":
+            self.ask_delete_group()
         elif action == "options":
             self.open_options("game", items)
         elif action == "options_global":
@@ -1284,6 +1378,9 @@ class App:
             return self.handle_options_action(key_action(key))
         if self.confirm_quit:
             return self.handle_quit_key(key)
+        if self.confirm_delete:
+            self.answer_delete(key in ("y", "Y"))
+            return False
         event = self.vim.feed(key)
         if event is None:
             return False
@@ -1325,6 +1422,10 @@ class App:
             return self.handle_mover_action(action)
         if self.options_view:
             return self.handle_options_action(action)
+        if self.confirm_delete:
+            if action in ("confirm", "back"):
+                self.answer_delete(action == "confirm")
+            return False
         if self.confirm_quit:
             if action == "confirm":
                 return self.handle_quit_key("y")
