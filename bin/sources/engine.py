@@ -90,12 +90,17 @@ class JsonSource(Source):
         title = re.sub(spec.get("title_strip", "$^"), "", title) or url.rsplit("/", 1)[-1]
         result = Result(self.name, title, url)
         result.context = context
+        if spec.get("unavailable"):  # a page without files that says why ("restricted"): show that
+            message = first(spec["unavailable"], body)
+            if message and not re.search(spec["items"], body, re.S):
+                raise RuntimeError(f"{title}: {clean(message)}")
         files = []
         for item in re.findall(spec["items"], body, re.S):
             f = {k: first(p, item) for k, p in spec["fields"].items()}
             if f.get("id") and f.get("name"):
                 platforms = {name for marker, name in spec.get("platforms", {}).items() if marker in item}
                 name = urllib.parse.unquote(f["name"]) if spec.get("unquote_name") else f["name"]
+                name += spec.get("name_suffix", "")  # for a site that does not put the extension in the page
                 files.append(RemoteFile(f["id"], html.unescape(name), clean(f.get("size", "")), platforms))
         return result, files
 

@@ -1,12 +1,16 @@
 {
   "name": "itch",
-  "description": "itch.io free games (browse by platform/tag, download by URL)",
+  "description": "itch.io",
   "delay": 1.5,
 
   "list": {
     "url": "https://itch.io/games/free",
-    "path": {"platform": "/platform-{}", "genre": "/genre-{}", "tag": "/tag-{}"},
-    "query": {"format": "json", "page": "{page}"},
+    "path": {
+      "platform": "/platform-{}",
+      "genre": "/genre-{}",
+      "tag": "/tag-{}"
+    },
+    "query": { "format": "json", "page": "{page}" },
     "json_field": "content",
     "items": "<div [^>]*class=\"game_cell[ \"][^>]*>.*?(?=<div [^>]*class=\"game_cell[ \"]|\\Z)",
     "fields": {
@@ -19,19 +23,33 @@
 
   "search": {
     "url": "https://itch.io/search",
-    "query": {"q": "{query}", "page": "{page}"},
+    "query": { "q": "{query}", "page": "{page}" },
     "json_field": ""
   },
 
   "files": {
     "url": "{url}",
     "steps": [
-      {"get": "{url}", "capture": {"csrf": "name=\"csrf_token\" value=\"([^\"]+)\"", "title": "<title>(.*?)</title>"}},
-      {"post": "{url}/download_url", "form": {"csrf_token": "{csrf}"}, "json": {"download_page": "url"}},
-      {"get": "{download_page}", "capture": {
-        "csrf": "name=\"csrf_token\" value=\"([^\"]+)\"",
-        "key": {"from": "download_page", "re": "/download/([^/?]+)"}
-      }, "keep_body": true}
+      {
+        "get": "{url}",
+        "capture": {
+          "csrf": "name=\"csrf_token\" value=\"([^\"]+)\"",
+          "title": "<title>(.*?)</title>"
+        }
+      },
+      {
+        "post": "{url}/download_url",
+        "form": { "csrf_token": "{csrf}" },
+        "json": { "download_page": "url" }
+      },
+      {
+        "get": "{download_page}",
+        "capture": {
+          "csrf": "name=\"csrf_token\" value=\"([^\"]+)\"",
+          "key": { "from": "download_page", "re": "/download/([^/?]+)" }
+        },
+        "keep_body": true
+      }
     ],
     "title_var": "title",
     "title_strip": " by [^|]*$",
@@ -51,7 +69,11 @@
 
   "resolve": {
     "steps": [
-      {"post": "{url}/file/{file_id}?source=game_download&after_download_lightbox=1&as_props=1", "form": {"csrf_token": "{csrf}"}, "json": {"download_url": "url"}}
+      {
+        "post": "{url}/file/{file_id}?source=game_download&after_download_lightbox=1&as_props=1",
+        "form": { "csrf_token": "{csrf}" },
+        "json": { "download_url": "url" }
+      }
     ],
     "result": "download_url"
   }

@@ -1,11 +1,11 @@
 {
   "name": "coolrom",
-  "description": "CoolROM (search by name; catalog is partial, some systems were removed by the site)",
+  "description": "CoolROM",
   "delay": 1.5,
 
   "list": {
     "url": "https://coolrom.com/search",
-    "query": {"q": "{query}"},
+    "query": { "q": "{query}" },
     "items": "<a class=\"crs-row\".*?</a>",
     "fields": {
       "title": "<span class=\"crs-ttl\">(.*?)</span>",
@@ -19,10 +19,13 @@
 
   "files": {
     "steps": [
-      {"get": "{url}", "capture": {
-        "title": "<title>(.*?) ROM [^<]*Download for",
-        "link": "id=\"delayedContent\"[^>]*><a[^>]*href=\"(https://dlc\\.coolrom\\.com/[^\"]+)\""
-      }}
+      {
+        "get": "{url}",
+        "capture": {
+          "title": "<title>(.*?) ROM [^<]*Download for",
+          "link": "id=\"delayedContent\"[^>]*><a[^>]*href=\"(https://dlc\\.coolrom\\.com/[^\"]+)\""
+        }
+      }
     ],
     "title_var": "title",
     "items": "(?s)\\A.*\\Z",
@@ -40,11 +43,16 @@
   },
 
   "pipeline": [
-    {"match": "/roms/ps2/", "steps": [
-      {"extract": true},
-      {"pick": ["cue", "iso", "img"]},
-      {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.chd"},
-      {"keep": true}
-    ]}
+    {
+      "match": "/roms/(ps2|psx)/",
+      "steps": [
+        { "extract": true },
+        { "pick": ["cue", "iso", "img"] },
+        {
+          "run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"],
+          "output": "{slug}.chd"
+        }
+      ]
+    }
   ]
 }

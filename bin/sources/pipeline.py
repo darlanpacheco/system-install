@@ -2,15 +2,51 @@
 
     {"extract": true}                     unpack the archive next to it (7zz) and delete the archive
     {"pick": ["cue", "iso"]}              the biggest file of the first extension that exists becomes the current file
+    {"rename": "{slug}{suffix}"}          rename the current file ({suffix} is its extension, dot included)
     {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.chd"}
                                           run a command; the output becomes the current file
-    {"keep": true}                        delete everything in the folder except the current file
+
+When the steps end with a result (a file that is not the download), everything else in the item folder is
+deleted: the result is all that stays.
 
 Variables in templates: {input} (current file), {output}, {dir}, {slug}, {name}.
 """
+import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
+
+
+def log(text):
+    from . import LOG
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a") as file:
+        file.write(f"{time.strftime('%F %T')}  {text}\n")
+
+
+def _log_path():
+    from . import LOG
+    return LOG
+
+
+def repair_cue(cue):
+    """A .cue whose FILE lines name files that are not there (the archive renamed them): point them at the
+    files of the same extension that no line matches, in name order."""
+    text = cue.read_text(errors="replace")
+    names = re.findall(r'^\s*FILE\s+"([^"]+)"', text, re.M)
+    missing = [n for n in names if not (cue.parent / n).exists()]
+    if not missing:
+        return
+    taken = {cue.parent / n for n in names}
+    for name in missing:
+        spare = sorted(p for p in cue.parent.iterdir() if p.is_file() and p not in taken
+                       and p.suffix.lower() == Path(name).suffix.lower())
+        if spare:
+            text = text.replace(f'"{name}"', f'"{spare[0].name}"')
+            taken.add(spare[0])
+            log(f"cue: {name} -> {spare[0].name}")
+    cue.write_text(text)
 
 
 def run_steps(steps, saved, slug, stage=None):
@@ -40,6 +76,13 @@ def run_steps(steps, saved, slug, stage=None):
             if not found:
                 raise RuntimeError(f"nothing like {'/'.join(step['pick'])} after extracting")
             current = max(found, key=lambda p: p.stat().st_size)
+            if current.suffix.lower() == ".cue":
+                repair_cue(current)
+        elif "rename" in step:
+            target = current.with_name(step["rename"].format_map({**context, "suffix": current.suffix}))
+            if target != current:
+                current.rename(target)
+                current = target
         elif "run" in step:
             output = folder / step.get("output", "{name}").format_map(context)
             command = [part.format_map({**context, "output": output}) for part in step["run"]]
@@ -47,12 +90,15 @@ def run_steps(steps, saved, slug, stage=None):
             if shutil.which(command[0]) is None:
                 raise RuntimeError(f"{command[0]} not found")
             result = subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+            log(f"{' '.join(command)}  ->  {result.returncode}")
             if result.returncode:
                 output.unlink(missing_ok=True)
-                raise RuntimeError(f"{command[0]} failed: {result.stderr.strip()[-200:]}")
+                log(result.stderr.strip()[-2000:])
+                raise RuntimeError(f"{command[0]} failed (details in {_log_path()}): {result.stderr.strip()[-120:]}")
             current = output
-        elif step.get("keep"):
-            for item in folder.iterdir():
-                if item != current:
-                    shutil.rmtree(item) if item.is_dir() else item.unlink()
+    if current.is_file() and current != saved:
+        for item in folder.iterdir():
+            if item != current:
+                log(f"cleanup: {item.name}")
+                shutil.rmtree(item) if item.is_dir() else item.unlink()
     return current

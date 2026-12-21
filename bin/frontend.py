@@ -23,11 +23,11 @@ import modal
 import osk
 import system
 import ui
-from sources import DOWNLOADS
+from sources import folder as sources_folder
 from sources.browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
 
 TAB_ORDER = ["roms", "musics", "animes", "movies"]
-IGNORED_FOLDERS = {"projects"}
+IGNORED_FOLDERS = {"projects", "sources"}  # "sources" is the tab of the download sources
 
 EMULATOR = Path("projects/frontend/builds/linux/frontend")
 CORES = Path("projects/frontend/builds/linux/cores")
@@ -518,6 +518,7 @@ class App:
     def __init__(self, c, root):
         self.c = c
         self.root = root
+        self.sources = sources_folder(root)
         self.lists = {}
         self.running_attr = ui.style("success")
         self.tabs = ui.ListView(horizontal=True)  # the categories
@@ -577,7 +578,7 @@ class App:
     def source_folder(self, name):
         """The folder of a source, read like a library folder (created when missing). What is not a known
         type is listed too (an archive, a partial download), so nothing downloaded is ever hidden."""
-        folder = DOWNLOADS / name
+        folder = self.sources / name
         folder.mkdir(parents=True, exist_ok=True)
         entries = load_entries(self.root, folder)
         known = {e.path for e in entries}
@@ -595,7 +596,7 @@ class App:
             return True
         try:
             if self.browser is None:
-                self.browser = Browser(DOWNLOADS)
+                self.browser = Browser(self.sources)
             nodes = self.browser.children(path)
         except Exception as error:
             if not quiet:
@@ -876,7 +877,7 @@ class App:
 
     def open_mover(self, items):
         entry = self.selected(items)
-        if entry is None or entry.is_dir or DOWNLOADS not in Path(entry.target or "/").parents:
+        if entry is None or entry.is_dir or self.sources not in Path(entry.target or "/").parents:
             self.fail("Select a downloaded file (sources tab, a source) to move it")
             return
         self.mover = {"source": Path(entry.target), "folder": self.root, "row": 0}
@@ -934,8 +935,8 @@ class App:
                 raise FileExistsError(f"{target.name} already exists there")
             folder.mkdir(parents=True, exist_ok=True)
             shutil.move(str(source), str(target))
-            item = source.parent  # DOWNLOADS/<source>/<item>: drop the item folder if it is empty now
-            if item.parent.parent == DOWNLOADS and not any(item.iterdir()):
+            item = source.parent  # <library>/sources/<source>/<item>: drop the item folder if it is empty now
+            if item.parent.parent == self.sources and not any(item.iterdir()):
                 item.rmdir()
         except OSError as error:
             self.fail(f"move failed: {error}")
@@ -1022,7 +1023,7 @@ class App:
             self.fail("Open a source first (sources tab, Enter on it)")
             return
         if self.browser is None:
-            self.browser = Browser(DOWNLOADS)
+            self.browser = Browser(self.sources)
         if not self.browser.can_search(name):
             self.fail(f"{name} has no search")
             return
@@ -1411,13 +1412,13 @@ def compare(root, list_file):
 
 def main():
     parser = cli.Parser("ROM launcher for a library folder.", "input", "compare", "favorites", required=("input",))
-    parser.add("--source", nargs=argparse.REMAINDER, metavar="ARGS",
+    parser.add("--sources", nargs=argparse.REMAINDER, metavar="ARGS",
                help="downloads, must come last: [name list|files|get [url]] (no name lists the sources)")
     args = parser.parse()
     root = cli.path(args.input, "dir").resolve()
-    if args.source is not None:
+    if args.sources is not None:
         from sources.commands import run
-        return run(root, args.source)
+        return run(root, args.sources)
     if args.compare:
         return compare(root, args.compare)
     if args.favorites:

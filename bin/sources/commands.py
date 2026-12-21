@@ -1,11 +1,11 @@
-"""Command line of the sources (frontend.py -i <library> --source ...), built on the shared `cli` module."""
+"""Command line of the sources (frontend.py -i <library> --sources ...), built on the shared `cli` module."""
 import argparse
 import dataclasses
 import json
 
 import cli
 
-from . import DOWNLOADS, discover
+from . import discover, folder
 from .net import show
 
 
@@ -20,7 +20,7 @@ def pick(files, args):
 
 def run(root, argv):
     sources = discover()
-    parser = cli.Parser("Browse and download from a source.", "json", "dry-run", prog="frontend.py -i <library> --source")
+    parser = cli.Parser("Browse and download from a source.", "json", "dry-run", prog="frontend.py -i <library> --sources")
     parser.add_argument("source", nargs="?", choices=sorted(sources))
     parser.add_argument("action", nargs="?", choices=["list", "files", "get"])
     parser.add_argument("url", nargs="?")
@@ -69,10 +69,10 @@ def execute(root, args, source):
     if len(chosen) != 1:
         cli.die(f"{len(chosen)} files match; narrow with --file N or --platform")
     file = chosen[0]
-    target = source.destination(DOWNLOADS, result, file)
+    target = source.destination(folder(root), result, file)
     cli.info(f"{file.name} -> {target}")
     if args.dry_run:
         return
-    source.fetch(DOWNLOADS, result, file, show, lambda text: cli.info(f"\n{text}"))
+    source.fetch(folder(root), result, file, show, lambda text: cli.info(f"\n{text}"))
     print()
     print(target)

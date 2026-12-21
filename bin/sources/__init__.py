@@ -11,7 +11,12 @@ from pathlib import Path
 
 import cli
 
-DOWNLOADS = cli.data_dir("arcadia") / "sources"  # <DOWNLOADS>/<source>/<item>/<file>: never inside a library
+LOG = cli.cache_dir("arcadia") / "sources.log"  # what the pipeline ran and what it printed when it failed
+
+
+def folder(library):
+    """Where the sources save: <library>/sources/<source>/<item>/<file>."""
+    return Path(library) / "sources"
 
 _SKIP = {"base", "net", "cli", "engine", "browse"}
 

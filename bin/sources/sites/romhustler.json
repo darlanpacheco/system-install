@@ -1,0 +1,68 @@
+{
+  "name": "romhustler",
+  "description": "RomHustler (search by name, guest download)",
+  "delay": 2,
+
+  "list": {
+    "url": "https://romhustler.org/roms/search",
+    "query": { "query": "{query}" },
+    "items": "<tr>\\s*<td><span class=\"flags-.*?</tr>",
+    "fields": {
+      "title": "<a href=\"[^\"]+\">\\[[^\\]]+\\] (.*?)</a>",
+      "url": "<a href=\"(https://romhustler\\.org/rom/[^\"]+)\"",
+      "author": "<a href=\"[^\"]+\">\\[([^\\]]+)\\]",
+      "summary": "([0-9.]+ [MG]B)"
+    }
+  },
+
+  "search": {},
+
+  "files": {
+    "steps": [
+      {
+        "get": "{url}",
+        "capture": { "guest": "href=\"(/roms/download/guest/[^\"]+)\"" }
+      },
+      {
+        "get": "https://romhustler.org{guest}",
+        "capture": { "title": "<h1>Download (.*?)</h1>" }
+      }
+    ],
+    "title_var": "title",
+    "items": "<a href=\"https://dl\\.romhustler\\.org/files/guest/[^\"]+\">.*?</a>",
+    "name_suffix": ".zip",
+    "unavailable": "(Sorry, [^<]*)",
+    "fields": {
+      "id": "href=\"(https://dl\\.romhustler\\.org/files/guest/[^\"]+)\"",
+      "name": "\">(.*?) - \\(",
+      "size": "\\(([0-9.]+ [MG]B)\\)"
+    }
+  },
+
+  "resolve": {
+    "steps": [],
+    "result": "file_id"
+  },
+
+  "pipeline": [
+    {
+      "match": "/rom/(ps2|psx)/",
+      "steps": [
+        { "extract": true },
+        { "pick": ["cue", "iso", "img"] },
+        {
+          "run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"],
+          "output": "{slug}.chd"
+        }
+      ]
+    },
+    {
+      "match": "/rom/",
+      "steps": [
+        { "extract": true },
+        { "pick": ["gba", "gbc", "gb", "nes", "sfc", "smc", "z64", "n64", "v64", "nds", "3ds", "md", "gen", "smd", "sms", "gg", "pce", "32x", "gcm", "iso"] },
+        { "rename": "{slug}{suffix}" }
+      ]
+    }
+  ]
+}
