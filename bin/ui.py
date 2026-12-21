@@ -94,10 +94,19 @@ LSP_TOKENS = {
 }
 # pygments token type prefix -> role, first match wins
 SYNTAX = (
-    ("Comment", "comment"), ("Keyword", "keyword"), ("Literal.String", "string"), ("Literal.Number", "number"),
-    ("Name.Function", "function"), ("Name.Class", "type"), ("Name.Builtin", "type"),
-    ("Name.Decorator", "macro"), ("Name.Constant", "constant"), ("Operator", "operator"),
+    ("Comment.Preproc", "macro"), ("Comment", "comment"),
+    ("Keyword.Constant", "constant"), ("Keyword.Type", "type"), ("Keyword", "keyword"),
+    ("Operator.Word", "keyword"), ("Operator", "operator"),
+    ("Literal.String", "string"), ("Literal.Number", "number"),
+    ("Name.Function", "function"), ("Name.Class", "type"), ("Name.Exception", "type"),
+    ("Name.Builtin.Pseudo", "special"),  # self, cls
+    ("Name.Builtin", "function"), ("Name.Decorator", "macro"), ("Name.Constant", "constant"),
+    ("Name.Tag", "keyword"), ("Name.Attribute", "property"), ("Name.Namespace", "namespace"),
 )
+
+# pygments calls int and print both Name.Builtin; these are types, the other builtins stay functions
+BUILTIN_TYPES = {"int", "float", "str", "bool", "bytes", "list", "dict", "set", "frozenset", "tuple", "object", "type",
+                 "complex", "bytearray", "range"}
 
 BOLD = curses.A_BOLD
 DIM = curses.A_DIM
@@ -610,6 +619,8 @@ def syntax_spans(path, lines):
         y = x = 0
         for kind, value in lexer.get_tokens(text):
             pair = syntax_role(kind)
+            if pair == "function" and value in BUILTIN_TYPES:
+                pair = "type"
             for n, part in enumerate(value.split("\n")):
                 if n:
                     y, x = y + 1, 0

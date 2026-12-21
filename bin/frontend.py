@@ -556,7 +556,11 @@ class App:
         self.sounds = Sounds(self.config.get("sound", True))
         self.pads = input.Gamepads(self.config, save_config)
         self.categories, self.cache = load_tabs(root)
-        self.browser = None
+        self.browser = Browser(self.sources)
+        for name in self.browser.factories:  # a source that keeps an index on disk (local) builds it in the background now
+            warm = getattr(self.browser.source(name), "warm", None)
+            if warm:
+                threading.Thread(target=warm, daemon=True).start()
         self.downloads = []
         self.osk = None  # the search keyboard while it is open
         self.osk_source = ""
@@ -871,6 +875,8 @@ class App:
                 line = f" {mark} {ui.clip(name, name_w):<{name_w}}"
                 faded = ui.style("dim") if entry.kind == MISSING else 0
                 c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else faded))
+                if entry.favorite and not is_sel:  # the star, in the accent color
+                    c_.put(y, x + 3, "☆" if entry.kind == MISSING else "★", ui.style("accent"))
                 label_attr = ui.style(entry.color or "dim", bold=True)
                 c_.put(y, x + w_ - label_w - 2, f"{entry.label:>{label_w}}", label_attr)
 
@@ -1122,7 +1128,8 @@ class App:
         name, text = self.osk_source, text.strip()
         if not text:
             return
-        self.message = f"Searching {name} for “{text}”…"
+        wait = " (indexing the first time, a moment)" if getattr(self.browser.source(name), "warming", False) else ""
+        self.message = f"Searching {name} for “{text}”…{wait}"
         self.draw()
         try:
             path = self.browser.search(name, text)

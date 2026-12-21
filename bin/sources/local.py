@@ -12,6 +12,7 @@ Declared in sources/sites/<name>.json with a "local" block (see sites/minerva.js
            differs from its parent has no code or sprites of its own and the core cannot load it
 """
 import re
+import threading
 import urllib.parse
 import zipfile
 import zlib
@@ -56,10 +57,28 @@ class LocalSource(Source):
         self.platforms = local["platforms"]
         self.session = Session()  # the copy is a file:// read, which Session.download handles like any url
         self.index = {}
+        self.lock = threading.Lock()  # the background warm-up and a search never index the same platform at once
+        self.warming = False
         self.cache = cli.cache_dir("arcadia") / f"{self.name}-checked.json"
         self.checked, self.dirty = cli.load_json(self.cache), False
 
+    def warm(self):
+        """Index every platform now (run it in a thread when the program starts): the first search is the slow
+        one, because it opens the arcade zips, and by then it is already done."""
+        self.warming = True
+        try:
+            for platform in self.platforms:
+                self.names(platform)
+        except (OSError, RuntimeError, ValueError):
+            pass  # the same error comes out of the search, where it can be shown
+        finally:
+            self.warming = False
+
     def names(self, platform):
+        with self.lock:
+            return self.names_locked(platform)
+
+    def names_locked(self, platform):
         if platform not in self.index:
             rule = self.platforms[platform]
             folder = self.root / rule["folder"]
