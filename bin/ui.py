@@ -18,9 +18,11 @@ import input
 # Other files ask for a role by name (ui.style("keyword")) and never for a color. To change the look, edit
 # THEME (role -> palette color), LSP_TOKENS / SYNTAX (what is a keyword, a string...) or PALETTE.
 
-# The palette is Ranger's: exactly 4 colors (green, blue, red, white) as Ranger renders them in this terminal (measured on screen)
-# (Ranger's default scheme uses ANSI names, not hex). Faded text is white with the "dim" weight, not another color.
-GREEN, RED, BLUE, TEXT = 1, 2, 3, 4
+# The palette is Ranger's four colors (green, blue, red, white) as Ranger renders them in this terminal (measured on
+# screen; Ranger's default scheme uses ANSI names, not hex), plus yellow and magenta, in the same muted tones, for what
+# needs more variety than four colors give: the kinds of words in code and the classes in a list.
+# Faded text is white with the "dim" weight, not another color.
+GREEN, RED, BLUE, TEXT, YELLOW, MAGENTA = 1, 2, 3, 4, 7, 8
 _SELECTED, _CURSORLINE = 5, 6
 _ONLINE = 20  # pair + _ONLINE is the cursor line's version of the pair
 PALETTE = {
@@ -28,6 +30,8 @@ PALETTE = {
     RED: "#a53f40",  # red: errors, removed, the border of the windows
     BLUE: "#7eb2c1",  # bright blue: folders, functions, info
     TEXT: "#cfcfd0",  # white: plain text, the selection bar
+    YELLOW: "#d4b872",  # yellow: types, numbers, constants; an "accent" class
+    MAGENTA: "#b48ead",  # magenta: keywords, macros; a "special" class
 }
 
 THEME = {
@@ -44,6 +48,8 @@ THEME = {
     "dim": (0, "dim"),  # plain text, faded
     "caption": (TEXT, "dim"),  # the small text under things: help, totals
     "alert": (TEXT, "bold"),  # what asks for attention: a message, a question
+    "accent": YELLOW,  # a class that stands out (platform labels, ...)
+    "special": MAGENTA,  # another class that stands out
     "success": (GREEN, "bold"),  # something running
     "folder": (BLUE, "bold"),  # bold, like Ranger
     "executable": (GREEN, "bold"),  # a file that can be run; bold, like Ranger
@@ -65,18 +71,18 @@ THEME = {
     "diff_meta": (TEXT, "dim"),
     # code
     "comment": (TEXT, "dim"),
-    "keyword": TEXT,
+    "keyword": MAGENTA,
     "string": GREEN,
-    "number": TEXT,
+    "number": YELLOW,
     "function": BLUE,
-    "type": TEXT,
-    "constant": TEXT,
+    "type": YELLOW,
+    "constant": YELLOW,
     "operator": TEXT,
     "property": BLUE,
     "namespace": TEXT,
-    "macro": TEXT,
+    "macro": MAGENTA,
 }
-LABELS = ["bad", "good", "warn", "filler", "macro", "info"]  # roles cycled to color labels (like platforms)
+LABELS = ["bad", "good", "info", "accent", "special", "warn"]  # roles cycled to color labels (like platforms)
 
 # language server token type -> role (a type that is not here stays uncolored)
 LSP_TOKENS = {
@@ -131,7 +137,7 @@ def style(role=0, *flags, online=False, selected=False, bold=False):
     if selected or pair == _SELECTED:
         pair = _SELECTED  # white bar, text in the terminal's background color (reverse video), whatever the role
         flags += (curses.A_REVERSE,)
-    elif online and pair <= TEXT:
+    elif online and pair in PALETTE:
         pair += _ONLINE
     attr = curses.color_pair(pair)
     for f in flags:
@@ -696,8 +702,8 @@ def _nearest_256(color):
 def _init_colors(raw):
     curses.start_color()
     curses.use_default_colors()
-    if curses.COLORS < 256:  # no room for the real colors: the 4 basic ones
-        paint = {GREEN: 2, RED: 1, BLUE: 4, TEXT: 7}
+    if curses.COLORS < 256:  # no room for the real colors: the basic ones
+        paint = {GREEN: 2, RED: 1, BLUE: 4, TEXT: 7, YELLOW: 3, MAGENTA: 5}
     elif curses.can_change_color():  # the terminal takes exact colors
         paint = {}
         for n, (pair, color) in enumerate(PALETTE.items()):
