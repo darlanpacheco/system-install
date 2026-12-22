@@ -43,7 +43,7 @@ SOURCE = "source"      # a folder of the sources tab
 DOWNLOAD = "download"  # a remote file: Enter downloads it
 MORE = "more"          # next page of a search
 SAVED = "saved"        # something already downloaded
-MISSING = "missing"    # on the -F list but not in the library: shown faded, so what is lacking can be seen
+MISSING = "missing"    # on the -F list but not in the library: shown with ☆, so what is lacking can be seen
 
 
 RULES = {
@@ -226,7 +226,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 LOG_DIR = CACHE_DIR
 KILL_TIMEOUT = 3.0
 
-HELP = "ik move  jl tab  Enter open  x close  X close all  M move  d delete  / search  s online  o options  q quit"
+HELP = "ik move  jl tab  Enter open  x close  X close all  M move  d delete  / search  s online  o options  :q quit"
 OPTIONS_HELP = "i k option  j l value  Enter or Esc close"
 PAD_PAUSED_HELP = "Home or Select+Start closes the game"
 
@@ -473,7 +473,7 @@ def file_entry(root, tab, path):
 
 
 def missing_entries(root, tab, entries):
-    """The games of the -F list that are not in this folder (only the roms folder has them), as faded rows."""
+    """The games of the -F list that are not in this folder (only the roms folder has them), as ☆ rows."""
     if tab != root / "roms":
         return []
     have = {favorite_key(root, e.path) for e in entries}
@@ -526,7 +526,6 @@ KEYS = {
     "c": "setup",
     "o": "options",
     "O": "options_global",
-    "q": "quit",
 }
 
 
@@ -832,18 +831,18 @@ class App:
             c.refresh()
             return
 
-        # window 1: the categories and the groups (two lists, one row each), named "arcadia" on its bottom border
+        # window 1: the categories, named "arcadia" on its bottom border; window 2: the groups of the category, if any
         names = self.groups()
-        rows = 1 if names else 0
-        top = 3 + rows
-        c.box(0, 0, top, w, "arcadia", right=self.status_text())
+        top = 6 if names else 3  # where the list window starts
+        c.box(0, 0, 3, w, "arcadia", right=self.status_text())
         self.tabs.cursor = self.cat
         self.tabs.draw(c, 1, 2, 1, w - 4, [cat.name for cat in self.categories])
-        if rows:
+        if names:
+            c.box(3, 0, 3, w)
             self.chips.cursor = names.index(self.group) if self.group else 0
-            self.chips.draw(c, 2, 2, 1, w - 4, names)
+            self.chips.draw(c, 4, 2, 1, w - 4, names)
 
-        # window 2: the list, named after the category on its bottom border, position on the right
+        # window 3: the list, named after the category on its bottom border, position on the right
         self.list_top, self.list_rows = top + 1, h - top - 3
         items = self.visible()
         current = self.selected(items)
@@ -878,8 +877,7 @@ class App:
                 name = ("☆ " if entry.kind == MISSING else "★ " if entry.favorite else "") + entry.name + ("/" if entry.is_dir else "")
                 name_w = w_ - label_w - 8
                 line = f" {mark} {ui.clip(name, name_w):<{name_w}}"
-                faded = ui.style("dim") if entry.kind == MISSING else 0
-                c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else faded))
+                c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else 0))
                 if entry.favorite and not is_sel:  # the star, in the accent color
                     c_.put(y, x + 3, "☆" if entry.kind == MISSING else "★", ui.style("accent"))
                 label_attr = ui.style(entry.color or "dim", bold=True)
@@ -1379,7 +1377,8 @@ class App:
         self.message = ""
         items = self.visible()
         if self.osk:
-            self.feed_osk({"enter": "submit", "esc": "cancel", "tab": "right", "shift-tab": "left"}.get(key, key))
+            self.feed_osk({"enter": "submit", "esc": "cancel", "tab": "right", "shift-tab": "left",
+                           "ctrl-p": "up", "ctrl-n": "down"}.get(key, key))
             return False
         if self.binder:
             self.handle_bind_key(key)
@@ -1401,6 +1400,8 @@ class App:
                 self.clear_search()
                 self.sounds.play("back")
             return False
+        if event.kind == "command":
+            return event.value in modal.QUIT and self.do("quit", items)
         if self.searching and event.kind != "move":
             self.handle_search_event(event, items)
             return False
@@ -1460,7 +1461,7 @@ class App:
                 if self.step(stdin):
                     return
             except KeyboardInterrupt:
-                if self.handle_key("q"):
+                if self.do("quit", self.visible()):
                     return
 
     def step(self, stdin):

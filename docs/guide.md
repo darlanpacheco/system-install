@@ -11,6 +11,7 @@ Programs and libraries of the system. A program is an **executable** `bin/x.py`;
 | `arcadia` | library launcher (games, music, video) with gamepad support: `arcadia -i LIBRARY [-C list.json]` |
 | `dview` | opens files in the `frontend`, each in the core that reads its extension: `dview -i FILE\|FOLDER\|- [-n] [-j] [--core NAME]` (`-` reads paths from stdin: `find . -name '*.cbz' \| dview -i -`). the frontend opens once; a core that reads many files (the image viewer) gets them all, and Ctrl+L is the next content and Ctrl+J the previous one, changing run in the same window at the ends |
 | `dexplorer` | 3-column file browser: `dexplorer -i FOLDER`, prints the chosen paths (`x=$(dexplorer -i .)`) |
+| `dmixer` | volume mixer: each output device, each microphone, and each program playing or recording |
 | `dbar` | status bar (clock, volume, temperatures) |
 | `dmedia` | ffmpeg toolbox, needs a command: `probe`, `video` (one file or a folder), `rename`, `audio` (between audio formats) |
 | `dfirejail` | run a game inside a firejail sandbox: `dfirejail -i GAME` |
@@ -155,7 +156,7 @@ def main(c):                      # c is a ui.Canvas
         c.box(0, 0, h, w, "title", right="right side")
         c.gauge(1, 2, w - 4, "CPU", 42, "48°C")
         c.refresh()
-        if c.key() in ("q", "esc"):
+        if c.key() == "esc":  # a real program quits with :q, through modal.py
             return
 
 ui.run(main)                      # raw=True for editors, tty=True if stdout is captured
@@ -195,8 +196,9 @@ ui.run(main)                      # raw=True for editors, tty=True if stdout is 
 | the border of every window | `BORDER` (`┌ ┐ └ ┘`; rounded: `╭ ╮ ╰ ╯`) |
 | the look of a selected row, in every list | `highlight()`: dark text on a light bar |
 
-A role is a color **and a weight**: `"caption"` is gray bold (help, totals), `"alert"` is yellow bold (a message, a
-question), `"bold"` / `"dim"` are plain text emphasized / faded. **No program uses `BOLD`, `DIM` or a color directly**:
+A role is a color **and maybe a weight**: `"alert"` is bold (a message, a question), `"bold"` is plain text emphasized.
+**There is no gray and no faded text**: `"dim"`, `"muted"`, `"caption"` and `"comment"` are the plain white. The
+terminal's "dim" is not used, because it makes up a shade that is not in the palette. **No program uses `BOLD`, `DIM` or a color directly**:
 it asks for the role (`ui.style("caption")`, `ui.style(role, bold=True)`).
 
 Programs call `ui.style(role)`; `online=True` puts it on the cursor line's background. A role that is not in
@@ -205,15 +207,15 @@ Programs call `ui.style(role)`; `online=True` puts it on the cursor line's backg
 | Role | Used for |
 |---|---|
 | `window`, `window_title`, `window_text` | the border of every window; its name (brighter); the plain text on it (position, the count you type) |
-| `caption`, `alert`, `success`, `muted`, `bold`, `dim` | help and totals; messages and questions; something running; secondary text; emphasis; faded text |
+| `caption`, `alert`, `success`, `muted`, `bold`, `dim` | help and totals; messages and questions; something running; secondary text; emphasis; less important text (same color) |
 | `good` / `warn` / `bad`, `error` / `warning` / `info` / `hint` | usage by value; diagnostics (`ui.style(diagnostic.severity)`) |
-| `folder`, `executable`, `filler` | folders, runnable files, the `~` of an empty line |
+| `folder`, `executable` | folders, runnable files |
 | `diff_*`, `keyword`, `string`, `function`, ... | git diffs and code |
 
 ## Controllers (`input.py`)
 
 `ui.Canvas.key()` also returns what a controller does, so **every program that draws through `ui` answers to one**,
-with no code of its own: d-pad / stick → arrows, `A` / Start → `Enter`, `B` → `Esc`, triggers → `PgUp` / `PgDn`.
+with no code of its own: d-pad / stick → up / down / left / right, `A` / Start → `Enter`, `B` → `Esc`, triggers → `PgUp` / `PgDn`.
 It needs read access to `/dev/input` (the `input` group). `arcadia` reads the pads itself (more actions, button
 mapping) through the same `input.Gamepads`.
 
@@ -245,13 +247,14 @@ args = cli.parse("What it does.", "input", "dry-run", "verbose", many=("input",)
 
 | Action | Keys |
 |---|---|
-| up / down / left / right | `i` `k` `j` `l` or arrow keys |
+| up / down / left / right | `i` `k` `j` `l` (**no arrow keys**, in any program) |
 | confirm / cancel | `Enter` / `Esc` |
-| quit | `q` |
+| command line | `:` then `Enter` (`Esc` cancels) |
+| quit | `:q` (`q` alone does nothing) |
 | filter / search | `/` |
 
-While a text field is active (`pick` search, `Input`), letters type: only the arrow keys
-navigate. Everywhere else, the table above applies to **every** program.
+While a text field is active (`pick` search, `Input`), letters type: `Ctrl-P` / `Ctrl-N` go up and down.
+Everywhere else, the table above applies to **every** program.
 
 ## Program keys
 
@@ -270,7 +273,7 @@ Besides the standard keys, each program has its own. `arcadia` and `dtop` show t
 | `Esc`, `Backspace` | back |
 | `o` / `O` | game options / global options |
 | `r` / `m` / `c` | reload / sound / controller |
-| `q` | quit |
+| `:q` | quit |
 
 A file opens in the core of its extension. PlayStation discs are `.chd` files named `.ps1` or `.ps2`, after the console.
 
@@ -284,12 +287,24 @@ A running game shows on the right of the border as `▶ 2  1/60` (games open, po
 | `j` / `l` | go to the parent folder / enter the selected folder |
 | `Space` | mark or unmark (several can be marked) |
 | `Enter` | finish: prints the marked paths, or the selected one if nothing is marked |
-| `q` | finish: prints the current folder |
+| `:q` | finish: prints the current folder |
 
 Each row shows its weight on the right (folders show none). The bottom border of the middle window has the path on the
 left and, on the right, the permissions of the selected item, its position and the weight of the files in the folder:
 `-rwxr-xr-x  9/24  180KiB`. Runnable files are green. The preview is a colored file or the list of a folder.
 The output is meant to be captured (`files=$(dexplorer -i .)`): the screen is drawn on the terminal, the paths go to stdout.
+
+**`dmixer`** (two tabs, Output and Input: the devices on top, the programs using them below)
+
+| Key | Does |
+|---|---|
+| `i` `k` | select a device or a program |
+| `j` / `l` | volume down / up 1%, at most 150% (`25` then `l` = up 25%) |
+| `J` / `L` | down / up 10% |
+| `m` | mute or unmute |
+| `Enter` | make the selected device the default (`●`) |
+| `Tab` | Output / Input |
+| `:q` | quit |
 
 **`dtop`** (the processes window)
 
@@ -299,7 +314,7 @@ The output is meant to be captured (`files=$(dexplorer -i .)`): the screen is dr
 | `x`, `Delete` | kill (SIGKILL) |
 | `/` | filter (`Esc` clears it) |
 | `c` / `m` | sort by cpu / memory |
-| `q` | quit |
+| `:q` | quit |
 
 ## Vim mode (`modal.py`)
 
@@ -319,7 +334,8 @@ event = vim.feed(c.key())                      # None while waiting for the rest
 | `move` | `up` `down` `left` `right` (the `ui.NAV` names); `event.count` repeats it: `55` then `k` = 55 down |
 | `mode` | `normal` or `insert` (already switched) |
 | `text` | a printable character typed in insert mode |
-| `key` | everything else: `q`, `enter`, `esc`, or a whole command (`dd`, ` e`) |
+| `command` | the line typed after `:` (`q`, `wq`); the ones that quit are in `modal.QUIT` |
+| `key` | everything else: `x`, `enter`, `esc`, or a whole command (`dd`, ` e`) |
 
 | Option | Meaning |
 |---|---|
@@ -330,7 +346,7 @@ event = vim.feed(c.key())                      # None while waiting for the rest
 | `tap_insert` | a key that enters insert mode when tapped alone but still starts commands (Space in `deditor`); give `vim.wait` to `c.key()` and call `vim.timeout()` when it returns `None` |
 
 - **Normal:** letters navigate and are never typed.
-- **Insert:** letters type; only the arrow keys still navigate; `Esc` goes back to normal.
+- **Insert:** letters type; only `Ctrl-P` / `Ctrl-N` still navigate; `Esc` goes back to normal.
 - In a list program, insert mode is the search/filter field (`dtop`, `arcadia`).
 - `python3 modal.py` runs a small demo.
 
@@ -366,7 +382,8 @@ the commands below). In normal mode letters never type; `i k j l` move and a num
 | `p` / `P` | paste after / before |
 | `u` / `Ctrl-R` | undo / redo |
 | `^` | first non-blank character of the line |
-| `/` `n` `N` | search / next / previous |
+| `/` `?` | search a regex forwards / backwards (`Ctrl-P` / `Ctrl-N` recall older ones) |
+| `n` `N` | next / previous match |
 | `:` | command line (below) |
 
 | Leader (`␣` = Space) | Does |
@@ -385,7 +402,20 @@ the commands below). In normal mode letters never type; `i k j l` move and a num
 | `:w [name]`, `:wq` / `:x` | write (formatters run on save), write and quit |
 | `:q`, `:q!`, `:qa` | quit (`!` drops unsaved changes) |
 | `:e FILE`, `:bd`, `:bn` / `:bp` | open, close, next / previous buffer |
-| `:N` | go to line N |
+| `:wa`, `:wqa` | write every changed buffer (and quit) |
+| `:N`, `:$`, `:.+5` | go to a line |
+| `:s/a/b/` | replace in the line; flags `g` (all), `i` / `I` (case), `n` (only count) |
+| `:%s/a/b/g` | the same in the whole file; `:3,8s/...` in a range |
+| `:g/x/d`, `:v/x/d` | delete the lines that match / do not match (also `y` and `s`) |
+| `:d`, `:y` | delete / copy the lines of a range |
+| `:sort`, `:sort!`, `:sort u`, `:sort n` | sort (reversed, without repeats, by number) |
+| `:!cmd` | run a command and show what it prints |
+| `:%!cmd` | filter the file through it (`:%!sort`, `:%!jq .`) |
+| `:noh` | hide the search highlight |
+
+Patterns are **Python regex** (not Vim's): groups are `(...)`, alternatives `a|b`, repetitions `+ ? {2,3}`; `\<` `\>`
+are word edges. In the replacement, `&` is the whole match, `\1` a group, `\r` a new line. A pattern without
+capital letters ignores case. There is no `c` (confirm) flag.
 
 In insert mode: `Enter` keeps the indentation, `Tab` writes 8 spaces, `Ctrl-V` types the next key literally.
 
@@ -421,6 +451,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 | `firejail`, `wine` | `dfirejail` |
 | `rclone` | `ddrive` |
 | `wpctl` | the volume in `dbar` |
+| `pactl` | `dmixer` |
 | `nvidia-smi` (optional) | the GPU in `dtop` and `dbar` |
 | `mpv`, `gamescope`, `pw-play` or `paplay` | `arcadia` (video, music, sounds) |
 | read access to `/dev/input` (group `input`) | controllers |
@@ -440,7 +471,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 ## TODO
 
 - [ ] **Standardize action keys** (today only navigation is shared):
-  - quit is `q` everywhere; `Esc` only cancels/goes back;
+  - `Esc` only cancels/goes back (quit is already `:q` everywhere);
   - `t` terminate and `x` kill (dtop): define the equivalent in dexplorer (delete?) and deditor;
   - mark/select is always `Space` where it makes sense (dexplorer); in deditor `Space` is insert/leader;
   - sort, filter and reverse use the same letters in every list (`/`, `r`, `s`?).

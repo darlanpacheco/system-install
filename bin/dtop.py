@@ -262,7 +262,7 @@ class Top:
         c = self.c
         procs = self.visible()
         toast = c.toast_active()
-        hint = "t terminate  x kill  / filter  c/m sort  q quit"
+        hint = "t terminate  x kill  / filter  c/m sort  :q quit"
         start = c.box(y, x, h, w, "processes", f"{self.sort} {len(procs)}/{len(self.procs)}",
               footer=toast or hint, footer_role="alert" if toast else None,
               reserve=self.vim.width)
@@ -358,6 +358,10 @@ class Top:
                 if event.value == modal.NORMAL:
                     self.filter = ""  # Esc cancels the filter
                 continue
+            if event.kind == "command":
+                if event.value in modal.QUIT:
+                    return
+                continue
             if event.kind == "move":
                 self.move(ui.Navigator.step(event.value) * event.count, procs)
                 continue
@@ -370,7 +374,7 @@ class Top:
                     self.filter = field.text
                 continue
             k = event.value
-            if k in ("q", "ctrl-c"):
+            if k == "ctrl-c":
                 return
             elif k == "t":
                 self.send(signal.SIGTERM, procs)

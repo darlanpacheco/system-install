@@ -153,8 +153,8 @@ hl.window_rule({
 	size = { 512, 320 },
 })
 
-hl.bind("SUPER + K", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +8%"))
-hl.bind("SUPER + J", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -8%"))
+hl.bind("SUPER + CTRL + L", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ +8%"))
+hl.bind("SUPER + CTRL + J", hl.dsp.exec_cmd("pactl set-sink-volume @DEFAULT_SINK@ -8%"))
 
 hl.bind("SUPER + T", hl.dsp.window.float({ action = "toggle" }))
 
@@ -165,17 +165,17 @@ hl.bind("SUPER + P", hl.dsp.exec_cmd('grim -g "\$(slurp)" - | wl-copy'))
 hl.bind("SUPER + F", hl.dsp.window.fullscreen({ action = "toggle" }))
 hl.bind("SUPER + Q", hl.dsp.window.close())
 
-hl.bind("SUPER + SHIFT + right", hl.dsp.window.resize({ x = 64, y = 0, relative = true }))
-hl.bind("SUPER + SHIFT + up", hl.dsp.window.resize({ x = 0, y = -64, relative = true }))
-hl.bind("SUPER + SHIFT + left", hl.dsp.window.resize({ x = -64, y = 0, relative = true }))
-hl.bind("SUPER + SHIFT + down", hl.dsp.window.resize({ x = 0, y = 64, relative = true }))
+hl.bind("SUPER + SHIFT + L", hl.dsp.window.resize({ x = 64, y = 0, relative = true }))
+hl.bind("SUPER + SHIFT + I", hl.dsp.window.resize({ x = 0, y = -64, relative = true }))
+hl.bind("SUPER + SHIFT + J", hl.dsp.window.resize({ x = -64, y = 0, relative = true }))
+hl.bind("SUPER + SHIFT + K", hl.dsp.window.resize({ x = 0, y = 64, relative = true }))
 
 hl.bind("SUPER + ALT + mouse:272", hl.dsp.window.drag(), { mouse = true })
 hl.bind("SUPER + SHIFT + mouse:272", hl.dsp.window.resize(), { mouse = true })
 
-for _, d in ipairs({ "right", "up", "left", "down" }) do
-	hl.bind("SUPER + " .. d, hl.dsp.focus({ direction = d }))
-	hl.bind("SUPER + ALT + " .. d, hl.dsp.window.move({ direction = d }))
+for key, d in pairs({ I = "up", K = "down", J = "left", L = "right" }) do
+	hl.bind("SUPER + " .. key, hl.dsp.focus({ direction = d }))
+	hl.bind("SUPER + ALT + " .. key, hl.dsp.window.move({ direction = d }))
 end
 
 for i = 1, 4 do

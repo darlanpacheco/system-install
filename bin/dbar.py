@@ -4,6 +4,7 @@ import os
 import time
 
 import cli
+import modal
 import system
 import ui
 
@@ -36,14 +37,20 @@ def stats(gpu):
 def main(c):
     gpu = system.Gpu()
     right, last = "", 0
+    vim = modal.Modal(insert_keys=(), allow=())
     while True:
         if time.time() - last >= 1:
             right, last = stats(gpu), time.time()
         rows, _ = c.size()
         c.clear()
         c.header(rows // 2, "", time.strftime("%H:%M %a %m-%d"), right)
+        vim.draw(c, rows - 1, c.size()[1])
         c.refresh()
-        if c.key(100) in ("q", "esc", "ctrl-c"):
+        key = c.key(100)
+        if key is None or key == "resize":
+            continue
+        event = vim.feed(key)
+        if key == "ctrl-c" or (event and event.kind == "command" and event.value in modal.QUIT):
             return
 
 

@@ -100,14 +100,15 @@ def main(c):
             elif event.value == "right" and selected and os.path.isdir(get_path(selected)):
                 os.chdir(selected)
                 view.cursor = 0
+        elif event.kind == "command":
+            if event.value in modal.QUIT:
+                return [] if LISTED is not None else [os.getcwd()]
         elif event.value == " " and selected:
             marked ^= {get_path(selected)}
         elif event.value == "enter":
             if not marked and selected:
                 marked.add(get_path(selected))
             return list(marked)
-        elif event.value == "q":
-            return [] if LISTED is not None else [os.getcwd()]
 
 
 if __name__ == "__main__":

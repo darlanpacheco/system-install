@@ -3,6 +3,7 @@
 import difflib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -23,6 +24,50 @@ SCROLLOFF = 8
 CONFIG_DIR = cli.config_dir("deditor")
 SEVERITY_RANK = {"error": 0, "warning": 1, "info": 2, "hint": 3}
 COMMANDS = ("dd", "yy", " e", " tg", " tf", " q", " gr", " gh", " h", " df", " dg")  # multi-key commands of normal mode
+
+
+# ---- patterns and ":" lines (Python regex; \< \> are word edges, like Vim) ----
+ADDRESS = r"(?:\d+|\.|\$)?(?:[+-]\d*)*"
+EX_LINE = re.compile(rf"\s*(%|{ADDRESS}(?:\s*,\s*{ADDRESS})?)\s*([A-Za-z]+|!)?(!?)(.*)", re.S)
+
+
+def compile_pattern(pattern, flags=""):
+    """Smart case (a capital letter makes it exact), unless the flags `i` / `I` say. Raises re.error."""
+    pattern = pattern.replace(r"\<", r"\b").replace(r"\>", r"\b")
+    ignore = "i" in flags or ("I" not in flags and pattern == pattern.lower())
+    return re.compile(pattern, re.IGNORECASE if ignore else 0)
+
+
+def split_fields(text, count):
+    """"/a/b/g" -> ["a", "b", "g"]: the first character separates; escaped with "\\" it is itself."""
+    sep, parts, current, i = text[0], [], "", 1
+    while i < len(text):
+        if text[i] == "\\" and i + 1 < len(text):
+            current += text[i + 1] if text[i + 1] == sep else text[i : i + 2]
+            i += 2
+            continue
+        if text[i] == sep and len(parts) < count - 1:
+            parts.append(current)
+            current = ""
+        else:
+            current += text[i]
+        i += 1
+    parts.append(current)
+    return parts + [""] * (count - len(parts))
+
+
+def expansion(template, match):
+    """The replacement of `:s`: & or \\0 the whole match, \\1.. the groups, \\r or \\n a new line, \\t a tab."""
+    def one(token):
+        text = token.group(0)
+        if text == "&":
+            return match.group(0)
+        c = text[1]
+        if c.isdigit():
+            return match.group(int(c)) or ""
+        return {"r": "\n", "n": "\n", "t": "\t"}.get(c, c)
+
+    return re.sub(r"\\.|&", one, template)
 
 
 # ---- Language Server Protocol client (stdio): diagnostics, hover and go-to-definition ----
@@ -558,9 +603,9 @@ class Editor:
         self.lsp = Lsp(git.root() or os.getcwd(), config["lsps"], self.filetypes)
         self.buffers = []
         self.cur = 0
-        self.vim = modal.Modal(insert_keys=(), commands=COMMANDS, tap_insert=" ")  # tap Space = insert, Esc = normal
+        self.vim = modal.Modal(insert_keys=(), commands=COMMANDS, tap_insert=" ", lines=":/?")  # tap Space = insert
         self.msg = ""
-        self.search = ""
+        self.search, self.direction, self.hlsearch = "", 1, False
         self.running = True
         self.reg = ""
 
@@ -623,6 +668,7 @@ class Editor:
         while row < height and i < len(b.lines):
             text = disp(b.lines[i])
             spans = self.token_spans(b, i)
+            matches = ui.shift(b.lines[i], [(m.start(), m.end(), None) for m in self.matches(b.lines[i])])
             chunks = [text[k : k + width] for k in range(0, max(len(text), 1), width)]
             attr = ui.style("cursorline") if i == b.cy else 0
             for n, chunk in enumerate(chunks):
@@ -638,6 +684,10 @@ class Editor:
                     a, z = max(a, n * width), min(z, n * width + len(chunk))
                     if a < z:
                         c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], ui.style(pair, online=i == b.cy))
+                for a, z, _ in matches:
+                    a, z = max(a, n * width), min(z, n * width + len(chunk))
+                    if a < z:
+                        c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], ui.found())
                 if n == len(chunks) - 1 and i in diags:
                     d = diags[i]
                     free = cols - gutter - len(chunk) - 3
@@ -649,15 +699,25 @@ class Editor:
                 col = disp_col(b.lines[i], b.cx)
                 cursor = (row - len(chunks) + col // width, gutter + col % width)
             i += 1
-        while row < height:
-            c.put(row, 0, "~", ui.style("filler"))
-            row += 1
 
-        status = self.msg or self.vim.label
-        self.vim.draw(c, height, cols)  # the count being typed, at the end of the row
+        typed = self.vim.command_line  # here the ":" line is on the left, like Vim
+        status = typed or self.msg or self.vim.label
+        if typed:
+            cursor = (height, len(typed))
+        else:
+            self.vim.draw(c, height, cols)  # the count being typed, at the end of the row
         c.put(height, 0, status[: cols - 1])
-        c.cursor(min(cursor[0], height - 1), min(cursor[1], cols - 1))
+        c.cursor(min(cursor[0], height), min(cursor[1], cols - 1))
         c.refresh()
+
+    def matches(self, line):
+        """What the last search finds in a line, while it is being shown (`:noh` hides it)."""
+        if not self.hlsearch or not self.search:
+            return []
+        try:
+            return [m for m in compile_pattern(self.search).finditer(line) if m.end() > m.start()]
+        except re.error:
+            return []
 
     def token_spans(self, b, i):
         """Semantic colors of line i moved to display columns (tabs expanded)."""
@@ -673,9 +733,6 @@ class Editor:
         if b.path:
             self.lsp.attach(b.path, b.lines)
             self.lsp.saved(b.path, b.lines)
-
-    def read_line(self, prompt):
-        return ui.prompt(self.c, prompt)
 
     def pick(self, title, items, preview=None):
         return ui.pick(self.c, title, items, preview=preview, background=self.draw)
@@ -698,24 +755,61 @@ class Editor:
         with self.c.suspend():
             cli.run([os.environ.get("SHELL", "/bin/sh")])
 
-    def command(self):
-        cmd = self.read_line(":")
+    def command(self, cmd):
         self.msg = ""
-        if cmd is None:
-            return
-        cmd = cmd.strip()
-        name, _, arg = cmd.partition(" ")
-        force = name.endswith("!")
-        name = name.rstrip("!")
+        span, name, bang, arg = EX_LINE.fullmatch(cmd).groups()
+        try:
+            self.run_command(cmd, span.replace(" ", ""), name or "", bool(bang), arg)
+        except re.error as error:
+            self.msg = f"E383: Invalid pattern: {error}"
+        except (ValueError, IndexError, OSError) as error:
+            self.msg = f"E: {error}"
+
+    def address(self, text):
+        """"12", ".", "$", ".+3", "$-1" -> a line index."""
         b = self.buf
-        if name == "w":
-            self.write(arg)
+        base = re.match(r"\d+|\.|\$", text)
+        word = base.group(0) if base else "."
+        line = b.cy if word == "." else len(b.lines) - 1 if word == "$" else int(word) - 1
+        for sign, amount in re.findall(r"([+-])(\d*)", text[len(base.group(0)) if base else 0 :]):
+            line += int(amount or 1) * (1 if sign == "+" else -1)
+        return max(0, min(line, len(b.lines) - 1))
+
+    def line_range(self, span, default=None):
+        """(first, last) line indexes of "%", "3", "3,8", ".,$"; `default` or the cursor line when empty."""
+        if span == "%":
+            return 0, len(self.buf.lines) - 1
+        if not span:
+            return default or (self.buf.cy, self.buf.cy)
+        first, comma, last = span.partition(",")
+        first = self.address(first)
+        last = self.address(last) if comma else first
+        return min(first, last), max(first, last)
+
+    def run_command(self, cmd, span, name, force, arg):
+        b = self.buf
+        word = arg.strip()
+        whole = (0, len(b.lines) - 1)
+        if not name:
+            if span:  # ":42", ":$", ":.+5"
+                b.cy, b.cx = self.line_range(span)[1], 0
+                b.clamp()
+            elif cmd:
+                self.msg = f"E492: Not an editor command: {cmd}"
+        elif name == "w":
+            self.write(word)
+        elif name in ("wa", "wqa", "xa"):
+            current = self.cur
+            for self.cur in range(len(self.buffers)):
+                if self.buf.modified:
+                    self.write()
+            self.cur = current
+            if name != "wa":
+                self.try_quit(force)
         elif name in ("wq", "x"):
             self.write()
             self.try_quit(force)
-        elif name == "q":
-            self.try_quit(force)
-        elif name == "qa":
+        elif name in ("q", "qa"):
             self.try_quit(force)
         elif name == "bd":
             self.close_buffer(force)
@@ -723,13 +817,130 @@ class Editor:
             self.switch(1)
         elif name == "bp":
             self.switch(-1)
-        elif name == "e" and arg:
-            self.open(arg)
-        elif name.isdigit():
-            b.cy, b.cx = int(name) - 1, 0
-            b.clamp()
-        elif name:
+        elif name == "e" and word:
+            self.open(word)
+        elif name in ("noh", "nohlsearch"):
+            self.hlsearch = False
+        elif name == "s":
+            self.substitute(*self.line_range(span), arg)
+        elif name in ("g", "v"):
+            self.global_command(*self.line_range(span, whole), arg, invert=force or name == "v")
+        elif name in ("d", "y"):
+            self.delete_lines(list(range(*self.bounds(span))), name == "y")
+        elif name == "sort":
+            self.sort_lines(*self.line_range(span, whole), reverse=force, flags=word)
+        elif name == "!":
+            self.shell(span, arg)
+        else:
             self.msg = f"E492: Not an editor command: {cmd}"
+
+    def bounds(self, span):
+        first, last = self.line_range(span)
+        return first, last + 1
+
+    def delete_lines(self, rows, only_copy=False):
+        """:d and :y (and :g/x/d): the lines go to the register and the clipboard."""
+        b = self.buf
+        if not rows:
+            return
+        self.yank("".join(b.lines[i] + "\n" for i in rows))
+        if only_copy:
+            self.msg = f"{len(rows)} lines yanked"
+            return
+        b.snapshot()
+        gone = set(rows)
+        b.lines = [line for i, line in enumerate(b.lines) if i not in gone] or [""]
+        b.cy, b.cx = rows[0], 0
+        b.clamp()
+        self.msg = f"{len(rows)} fewer lines"
+
+    def substitute(self, first, last, arg, only=None):
+        """:[range]s/pattern/replacement/[g i I n]. An empty pattern is the last search. only: the lines of a :g."""
+        b = self.buf
+        if not arg or arg[0].isalnum() or arg[0].isspace():
+            raise ValueError("use :s/pattern/replacement/flags")
+        pattern, template, flags = split_fields(arg, 3)
+        flags = flags.strip()
+        if set(flags) - set("giIn"):
+            raise ValueError(f"unknown flags: {flags} (there are g, i, I, n)")
+        pattern = pattern or self.search
+        if not pattern:
+            raise ValueError("no previous pattern")
+        rx = compile_pattern(pattern, flags)
+        self.search, self.hlsearch = pattern, True
+        total, changed, out = 0, 0, []
+        for i, line in enumerate(b.lines):
+            new, count = line, 0
+            if first <= i <= last and (only is None or i in only):
+                new, count = rx.subn(lambda m: expansion(template, m), line, count=0 if "g" in flags else 1)
+            total += count
+            changed += bool(count)
+            out += new.split("\n") if count else [line]
+            if count:
+                where = len(out) - 1
+        if not total:
+            self.msg = f"E486: Pattern not found: {pattern}"
+            return
+        if "n" not in flags:  # n: only count them
+            b.snapshot()
+            b.lines, b.cy, b.cx = out, where, 0
+            b.clamp()
+        self.msg = f"{total} {'matches' if 'n' in flags else 'substitutions'} on {changed} lines"
+
+    def global_command(self, first, last, arg, invert=False):
+        """:g/pattern/cmd runs cmd (d, y or s) on the lines that match; :v (or :g!) on those that do not."""
+        b = self.buf
+        if not arg or arg[0].isalnum() or arg[0].isspace():
+            raise ValueError("use :g/pattern/command")
+        pattern, action = split_fields(arg, 2)
+        pattern = pattern or self.search
+        rx = compile_pattern(pattern)
+        rows = [i for i in range(first, last + 1) if bool(rx.search(b.lines[i])) != invert]
+        action = action.strip()
+        if not rows:
+            self.msg = f"E486: Pattern not found: {pattern}"
+        elif action in ("d", "y"):
+            self.search = pattern
+            self.delete_lines(rows, action == "y")
+        elif action.startswith("s"):
+            self.search = pattern  # ":g/x/s//y/" replaces what :g found
+            self.substitute(first, last, action[1:], only=set(rows))
+        else:
+            self.search, self.hlsearch = pattern, True
+            b.cy, b.cx = rows[0], 0
+            self.msg = f"{len(rows)} lines match (there are :g/.../d, y and s)"
+
+    def sort_lines(self, first, last, reverse=False, flags=""):
+        """:sort, :sort! (reversed), :sort u (no repeats), :sort n (by the first number)."""
+        b = self.buf
+        part = b.lines[first : last + 1]
+        number = lambda line: int((re.search(r"-?\d+", line) or [0])[0])
+        new = sorted(part, key=number if "n" in flags else None, reverse=reverse)
+        if "u" in flags:
+            new = list(dict.fromkeys(new))
+        b.snapshot()
+        b.lines[first : last + 1] = new
+        b.clamp()
+
+    def shell(self, span, command):
+        """:!cmd shows what it prints; :[range]!cmd passes those lines through it (:%!sort, :%!jq .)."""
+        b = self.buf
+        if not command.strip():
+            raise ValueError("use :!command")
+        if not span:
+            _, out = cli.capture(["sh", "-c", f"exec 2>&1\n{command}"])
+            ui.popup(self.c, f"!{command.strip()}", out or "(no output)")
+            return
+        first, last = self.line_range(span)
+        code, out = cli.capture(["sh", "-c", command], "\n".join(b.lines[first : last + 1]) + "\n")
+        if code != 0:
+            self.msg = f"E: '{command.strip()}' failed (code {code}), nothing changed"
+            return
+        b.snapshot()
+        b.lines[first : last + 1] = out.splitlines()
+        b.lines = b.lines or [""]
+        b.cy, b.cx = first, 0
+        b.clamp()
 
     def try_quit(self, force):
         if not force and any(x.modified for x in self.buffers):
@@ -738,22 +949,26 @@ class Editor:
             self.running = False
 
     def find(self, pattern, step=1):
+        """Move to the next (step 1) or previous (-1) match, going around the file."""
         b = self.buf
         if not pattern:
             return
+        try:
+            rx = compile_pattern(pattern)
+        except re.error as error:
+            self.msg = f"E383: Invalid pattern: {error}"
+            return
+        self.hlsearch = True
         n = len(b.lines)
-        for off in range(0, n + 1):
+        for off in range(n + 1):
             y = (b.cy + step * off) % n
-            line = b.lines[y]
+            found = [m.start() for m in rx.finditer(b.lines[y])]
             if off == 0:
-                if step == 1:
-                    x = line.find(pattern, b.cx + 1)
-                else:
-                    x = line.rfind(pattern, 0, b.cx)
-            else:
-                x = line.find(pattern) if step == 1 else line.rfind(pattern)
-            if x >= 0:
+                found = [x for x in found if (x > b.cx if step == 1 else x < b.cx)]
+            if found:
+                x = found[0] if step == 1 else found[-1]
                 b.cy, b.cx, b.want = y, x, x
+                b.clamp()
                 return
         self.msg = f"E486: Pattern not found: {pattern}"
 
@@ -797,6 +1012,12 @@ class Editor:
             self.move(event.value, event.count)
         elif event.kind == "text":
             self.insert_text(event.value)
+        elif event.kind == "command":
+            self.command(event.value)
+        elif event.kind == "search":
+            self.msg = ""
+            self.search, self.direction = event.value, event.count
+            self.find(self.search, self.direction)
         elif insert:
             self.insert_key(event.value)
         else:
@@ -850,18 +1071,10 @@ class Editor:
                 b.undo.append((list(b.lines), b.cy, b.cx))
                 b.lines, b.cy, b.cx = b.redo.pop()
                 b.clamp()
-        elif seq == "/":
-            pattern = self.read_line("/")
-            self.msg = ""
-            if pattern:
-                self.search = pattern
-                self.find(pattern, 1)
         elif seq == "n":
-            self.find(self.search, 1)
+            self.find(self.search, self.direction)
         elif seq == "N":
-            self.find(self.search, -1)
-        elif seq == ":":
-            self.command()
+            self.find(self.search, -self.direction)
         elif seq == " e":
             self.find_files()
         elif seq == " tg":

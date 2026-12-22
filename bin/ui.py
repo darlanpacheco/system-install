@@ -21,7 +21,7 @@ import input
 # The palette is Ranger's four colors (green, blue, red, white) as Ranger renders them in this terminal (measured on
 # screen; Ranger's default scheme uses ANSI names, not hex), plus yellow and magenta, in the same muted tones, for what
 # needs more variety than four colors give: the kinds of words in code and the classes in a list.
-# Faded text is white with the "dim" weight, not another color.
+# There is no faded or gray text: "dim" would make the terminal invent a shade that is not in this palette.
 GREEN, RED, BLUE, TEXT, YELLOW, MAGENTA = 1, 2, 3, 4, 7, 8
 _SELECTED, _CURSORLINE = 5, 6
 _ONLINE = 20  # pair + _ONLINE is the cursor line's version of the pair
@@ -42,18 +42,17 @@ THEME = {
     "warn": TEXT,
     "bad": RED,
     "info": BLUE,
-    "muted": (TEXT, "dim"),
+    "muted": TEXT,
     "window_text": 0,  # the plain text on a window's border (what is on the right, the count being typed)
     "bold": (0, "bold"),  # plain text, emphasized
-    "dim": (0, "dim"),  # plain text, faded
-    "caption": (TEXT, "dim"),  # the small text under things: help, totals
+    "dim": 0,  # plain text of less importance (no gray: the same color)
+    "caption": TEXT,  # the small text under things: help, totals
     "alert": (TEXT, "bold"),  # what asks for attention: a message, a question
     "accent": YELLOW,  # a class that stands out (platform labels, ...)
     "special": MAGENTA,  # another class that stands out
     "success": (GREEN, "bold"),  # something running
     "folder": (BLUE, "bold"),  # bold, like Ranger
     "executable": (GREEN, "bold"),  # a file that can be run; bold, like Ranger
-    "filler": (TEXT, "dim"),
     "selected": _SELECTED,
     "cursorline": _CURSORLINE,
     # system monitor
@@ -68,9 +67,9 @@ THEME = {
     "diff_change": BLUE,
     "diff_delete": RED,
     "diff_hunk": BLUE,
-    "diff_meta": (TEXT, "dim"),
+    "diff_meta": TEXT,
     # code
-    "comment": (TEXT, "dim"),
+    "comment": TEXT,
     "keyword": MAGENTA,
     "string": GREEN,
     "number": YELLOW,
@@ -109,19 +108,15 @@ BUILTIN_TYPES = {"int", "float", "str", "bool", "bytes", "list", "dict", "set", 
                  "complex", "bytearray", "range"}
 
 BOLD = curses.A_BOLD
-DIM = curses.A_DIM
-_WEIGHT = {"bold": BOLD, "dim": DIM}
+_WEIGHT = {"bold": BOLD}
 UNDERLINE = curses.A_UNDERLINE
 
 BAR_FULL, BAR_EMPTY = "█", "░"
 SPARK = " ▁▂▃▄▅▆▇█"
 BORDER = ("┌", "┐", "└", "┘", "─", "│")  # every window; rounded: ("╭", "╮", "╰", "╯", "─", "│")
 
+# The arrow keys are left out on purpose: no program uses them. "up", "down"... come from controllers (input.py).
 _NAMED = {
-    curses.KEY_UP: "up",
-    curses.KEY_DOWN: "down",
-    curses.KEY_LEFT: "left",
-    curses.KEY_RIGHT: "right",
     curses.KEY_HOME: "home",
     curses.KEY_END: "end",
     curses.KEY_PPAGE: "pgup",
@@ -135,8 +130,8 @@ _NAMED = {
 
 
 def style(role=0, *flags, online=False, selected=False, bold=False):
-    """Curses attribute of a theme role (or 0 for none). A role is a color and maybe a weight ("bold", "dim").
-    online: on the cursor line's background. bold: also bold. Programs never use BOLD/DIM themselves."""
+    """Curses attribute of a theme role (or 0 for none). A role is a color and maybe a weight ("bold").
+    online: on the cursor line's background. bold: also bold. Programs never use BOLD themselves."""
     entry = THEME[role] if isinstance(role, str) else role
     pair, weight = entry if isinstance(entry, tuple) else (entry, None)
     if weight:
@@ -165,6 +160,11 @@ def temp_color(t):
 def highlight(role=0):
     """The one look of a selected row, in every list of every program: dark text on a light bar."""
     return style(role, selected=True)
+
+
+def found():
+    """The look of the text a search found."""
+    return style("accent", curses.A_REVERSE)
 
 
 def lsp_role(kind):
@@ -388,8 +388,8 @@ class Canvas:
 
 
 NAV = {
-    "up": ("up", "i"),
-    "down": ("down", "k"),
+    "up": ("up", "i", "ctrl-p"),  # "up"... is the d-pad; ctrl-p / ctrl-n also work while letters are being typed
+    "down": ("down", "k", "ctrl-n"),
     "left": ("left", "j"),
     "right": ("right", "l"),
 }
@@ -540,8 +540,6 @@ def pick(c, title, items, full=False, fuzzy_match=True, footer="", preview=None,
             return None
         if k == "enter":
             return shown[view.cursor][1] if shown else None
-        if k in ("ctrl-n", "ctrl-p"):
-            k = "down" if k == "ctrl-n" else "up"
         if view.handle(k, len(shown)):
             continue
         if inp.handle(k):
