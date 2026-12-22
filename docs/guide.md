@@ -1,7 +1,7 @@
 # bin/
 
 Programs and libraries of the system. A program is an **executable** `bin/x.py`; a library is a `.py` that is not executable
-(`ui.py`, `cli.py`, ...). The rule is the executable bit, nothing else is listed anywhere.
+(`module_ui.py`, `module_cli.py`, ...). The rule is the executable bit, nothing else is listed anywhere.
 
 | Command | What it does |
 |---|---|
@@ -19,7 +19,7 @@ Programs and libraries of the system. A program is an **executable** `bin/x.py`;
 | `dpackage`, `ddrive` | command-line utilities, no screen |
 
 **Nothing runs on an implicit default.** What a program works on is always given with `-i` (`dexplorer -i .` for the
-current folder); a program that needs it refuses to start without it (`cli.parse(required=...)`).
+current folder); a program that needs it refuses to start without it (`module_cli.parse(required=...)`).
 
 ## Install and PATH
 
@@ -45,16 +45,16 @@ The test for any change: *"if I want this to be different everywhere, how many l
 
 ```python
 # before: each program decided
-c.put(y, x, line, ui.REVERSE)                  # dexplorer
-c.put(y, x, line, ui.style("selected"))        # dtop
-c.put(y, x, label, ui.REVERSE | ui.BOLD)       # arcadia
+c.put(y, x, line, module_ui.REVERSE)                  # dexplorer
+c.put(y, x, line, module_ui.style("selected"))        # dtop
+c.put(y, x, label, module_ui.REVERSE | module_ui.BOLD)       # arcadia
 
-# after: ui.py decides, once
-c.put(y, x, line, ui.highlight())              # everywhere
+# after: module_ui.py decides, once
+c.put(y, x, line, module_ui.highlight())              # everywhere
 ```
 
 **A window.** `dtop` painted each panel in its own color. A window has one color and one shape, so `Canvas.box`
-does not even accept a color anymore. Rounded corners everywhere is one line in `ui.py`:
+does not even accept a color anymore. Rounded corners everywhere is one line in `module_ui.py`:
 
 ```python
 BORDER = ("╭", "╮", "╰", "╯", "─", "│")        # every window of every program changes
@@ -64,33 +64,33 @@ BORDER = ("╭", "╮", "╰", "╯", "─", "│")        # every window of eve
 is in `THEME`, and the editor, the previews and the pickers all read it:
 
 ```python
-ui.style("diff_delete")        # not ui.style(ui.RED)
-ui.style("keyword")            # LSP tokens, pygments tokens and the diff all map to roles in ui.py
+module_ui.style("diff_delete")        # not module_ui.style(module_ui.RED)
+module_ui.style("keyword")            # LSP tokens, pygments tokens and the diff all map to roles in module_ui.py
 ```
 
 **A required argument.** Five programs each had their own `if not args.input: die("needs -i ...")`, with five
 different messages. Now it is a property of the flag, and the error is the same everywhere:
 
 ```python
-args = cli.parse("3-column file browser.", "input", required=("input",))   # refuses to start without -i
-root = cli.path(args.input, "dir")                                          # ~ expanded, checked, one message
+args = module_cli.parse("3-column file browser.", "input", required=("input",))   # refuses to start without -i
+root = module_cli.path(args.input, "dir")                                          # ~ expanded, checked, one message
 ```
 
 **Reading the system.** `dbar` imported `dtop` just to reuse its temperature reader, and `arcadia` had its own copy
 of the `/proc/<pid>/stat` parser. A program must never import another program: shared code goes to a module.
 
 ```python
-import system                       # dtop, dbar and arcadia all read /proc through this
-temp = system.read_temp(system.find_hwmon("k10temp"))
+import module_system                       # dtop, dbar and arcadia all read /proc through this
+temp = module_system.read_temp(module_system.find_hwmon("k10temp"))
 ```
 
 **Listing files.** Five programs each had an `os.listdir` or `os.walk` with its own sorting and ignored folders:
 
 ```python
-import files
-files.list_dir(path)                                  # folders first, then extension, then name
-files.walk(".", hidden, files.IGNORE, limit=50000)    # the editor's Find Files
-files.natural_key                                     # file2 before file10, in arcadia
+import module_files
+module_files.list_dir(path)                                  # folders first, then extension, then name
+module_files.walk(".", hidden, module_files.IGNORE, limit=50000)    # the editor's Find Files
+module_files.natural_key                                     # file2 before file10, in arcadia
 ```
 
 **A controller.** The game controller worked only in `arcadia`. Instead of adding it to each program, it went into
@@ -100,36 +100,36 @@ the one place every program already reads keys from, and all of them got it at o
 k = c.key()          # "up", "enter", "esc"... from the keyboard OR a controller, in every program
 ```
 
-**A key.** Navigation is `i` `k` `j` `l`, defined once in `ui.NAV`; `modal.py` and `ui.Navigator` read it, so no
+**A key.** Navigation is `i` `k` `j` `l`, defined once in `module_ui.NAV`; `module_modal.py` and `module_ui.Navigator` read it, so no
 program has its own `if key == "j"`.
 
 **A preview.** The editor's pickers and the file browser show files the same way, because the preview is a
 component, not code inside either of them:
 
 ```python
-ui.pick(c, "Find Files", names, preview=ui.file_preview)      # deditor
-ui.draw_lines(c, y, x, h, w, ui.file_preview(path, limit=h))  # dexplorer
+module_ui.pick(c, "Find Files", names, preview=module_ui.file_preview)      # deditor
+module_ui.draw_lines(c, y, x, h, w, module_ui.file_preview(path, limit=h))  # dexplorer
 ```
 
 ### The rules that come from it
 
-1. **Before writing a helper, look for it.** `ui.py`, `cli.py`, `files.py`, `system.py`, `git.py`, `input.py`, `modal.py`.
+1. **Before writing a helper, look for it.** `module_ui.py`, `module_cli.py`, `module_files.py`, `module_system.py`, `module_git.py`, `module_input.py`, `module_modal.py`.
 2. **Two users means a module.** The second program that needs something moves it out; it does not copy it.
 3. **A module has at least two consumers.** One user is not a reason to split a file (the language-server client stays in
    `deditor.py` until another program needs it).
 4. **Programs never import programs.** They import modules.
 5. **A program only holds what is its own:** the columns of `dexplorer`, the processes of `dtop`, the LSP of `deditor`,
    the emulator of `frontend`.
-6. **Looks live in `ui.py`, flags and paths in `cli.py`.** No `curses`, no `argparse`, no ANSI escapes, no color names,
+6. **Looks live in `module_ui.py`, flags and paths in `module_cli.py`.** No `curses`, no `argparse`, no ANSI escapes, no color names,
    no `BOLD`/`DIM` anywhere else: a program asks for a role. (`grep 'ui\.BOLD\|ui\.DIM\|ui\.RED' bin/*.py` must find nothing.)
 7. **No implicit behavior.** A program never guesses what to work on: `-i` is always explicit (`dexplorer -i .`).
 8. **Fix it at the source.** If a program looks wrong, the bug is in the shared piece, so the fix reaches all of them.
-   (The resize bug of the pickers, the `$(dexplorer)` capture and the flicker were all fixed in `ui.py` once.)
+   (The resize bug of the pickers, the `$(dexplorer)` capture and the flicker were all fixed in `module_ui.py` once.)
 
 ## Golden rule
 
-**Everything that draws to the screen goes through `ui.py`, and every flag goes through `cli.py`.** No script imports `curses` or `argparse` directly
-or writes ANSI escapes. If a component is missing, it goes into `ui.py` so every program gets it.
+**Everything that draws to the screen goes through `module_ui.py`, and every flag goes through `module_cli.py`.** No script imports `curses` or `argparse` directly
+or writes ANSI escapes. If a component is missing, it goes into `module_ui.py` so every program gets it.
 
 **A program only has what is specific to it.** Anything a second program could use lives in a module (next section):
 before writing a helper in a program, check if one already exists; if two programs need it, it moves out.
@@ -138,35 +138,35 @@ before writing a helper in a program, check if one already exists; if two progra
 
 | Module | What it holds | Used by |
 |---|---|---|
-| `ui.py` | drawing, the theme (colors), keys, lists, pickers, previews | every program with a screen |
-| `cli.py` | flags, messages, running commands, paths, config files, sizes as text (`cli.human`) | every program |
-| `modal.py` | normal / insert mode, counts, commands | `dexplorer`, `dtop`, `arcadia`, `deditor` |
-| `input.py` | game controllers (evdev) → actions → keys | `ui.py` (all screens), `arcadia` |
-| `files.py` | list a folder, walk a tree, natural sort, sizes, permissions, ignored folders | `dexplorer`, `deditor`, `arcadia`, `dmedia`, `dmenu`, `dtrash` |
-| `system.py` | `/proc` and `/sys`: cpu, memory, disks, mount points, network, temperatures, processes, GPU | `dtop`, `dbar`, `arcadia`, `dtrash` |
-| `git.py` | repository root, status, diff, committed text | `deditor`, `ui.py` (diff preview) |
+| `module_ui.py` | drawing, the theme (colors), keys, lists, pickers, previews | every program with a screen |
+| `module_cli.py` | flags, messages, running commands, paths, config files, sizes as text (`module_cli.human`) | every program |
+| `module_modal.py` | normal / insert mode, counts, commands | `dexplorer`, `dtop`, `arcadia`, `deditor` |
+| `module_input.py` | game controllers (evdev) → actions → keys | `module_ui.py` (all screens), `arcadia` |
+| `module_files.py` | list a folder, walk a tree, natural sort, sizes, permissions, ignored folders | `dexplorer`, `deditor`, `arcadia`, `dmedia`, `dmenu`, `dtrash` |
+| `module_system.py` | `/proc` and `/sys`: cpu, memory, disks, mount points, network, temperatures, processes, GPU | `dtop`, `dbar`, `arcadia`, `dtrash` |
+| `module_git.py` | repository root, status, diff, committed text | `deditor`, `module_ui.py` (diff preview) |
 
 ```python
-import ui
+import module_ui
 
-def main(c):                      # c is a ui.Canvas
+def main(c):                      # c is a module_ui.Canvas
     while True:
         c.clear()
         h, w = c.size()
         c.box(0, 0, h, w, "title", right="right side")
         c.gauge(1, 2, w - 4, "CPU", 42, "48°C")
         c.refresh()
-        if c.key() == "esc":  # a real program quits with :q, through modal.py
+        if c.key() == "esc":  # a real program quits with :q, through module_modal.py
             return
 
-ui.run(main)                      # raw=True for editors, tty=True if stdout is captured
+module_ui.run(main)                      # raw=True for editors, tty=True if stdout is captured
 ```
 
-## What `ui.py` provides
+## What `module_ui.py` provides
 
 | Component | Use |
 |---|---|
-| `ui.run(main, raw, tty, pads)` | starts curses, colors and keys; calls `main(canvas)`. `tty=True`: draws on the terminal even if stdout is captured. `pads=False`: the program reads the controllers itself |
+| `module_ui.run(main, raw, tty, pads)` | starts curses, colors and keys; calls `main(canvas)`. `tty=True`: draws on the terminal even if stdout is captured. `pads=False`: the program reads the controllers itself |
 | `Canvas.put / fill / clear / refresh / size / cursor` | clipped drawing (never overflows the screen) |
 | `Canvas.key(timeout)` | normalized key: `"a"`, `"up"`, `"enter"`, `"esc"`, `"ctrl-r"`, ... from the keyboard **or a controller**; `None` on timeout |
 | `Canvas.box` | the window: shape and color are set once (`BORDER`, roles `window` / `window_title`); title, footer and right-hand text sit on the bottom border |
@@ -182,10 +182,10 @@ ui.run(main)                      # raw=True for editors, tty=True if stdout is 
 | `style(role)`, `highlight()` | the theme: an attribute for a role; the one look of a selected row |
 | `usage_color`, `temp_color`, `label_role`, `human`, `spark`, `clip`, `fuzzy` | colors by value, formatting |
 
-## Theme (`ui.py`)
+## Theme (`module_ui.py`)
 
-**`ui.py` is the only file that picks a color or a shape.** Everywhere else asks for a *role* by name
-(`ui.style("keyword")`, `ui.highlight()`, `c.box(...)`) and never for a color. To restyle everything, edit `ui.py`:
+**`module_ui.py` is the only file that picks a color or a shape.** Everywhere else asks for a *role* by name
+(`module_ui.style("keyword")`, `module_ui.highlight()`, `c.box(...)`) and never for a color. To restyle everything, edit `module_ui.py`:
 
 | What | Where |
 |---|---|
@@ -199,34 +199,34 @@ ui.run(main)                      # raw=True for editors, tty=True if stdout is 
 A role is a color **and maybe a weight**: `"alert"` is bold (a message, a question), `"bold"` is plain text emphasized.
 **There is no gray and no faded text**: `"dim"`, `"muted"`, `"caption"` and `"comment"` are the plain white. The
 terminal's "dim" is not used, because it makes up a shade that is not in the palette. **No program uses `BOLD`, `DIM` or a color directly**:
-it asks for the role (`ui.style("caption")`, `ui.style(role, bold=True)`).
+it asks for the role (`module_ui.style("caption")`, `module_ui.style(role, bold=True)`).
 
-Programs call `ui.style(role)`; `online=True` puts it on the cursor line's background. A role that is not in
+Programs call `module_ui.style(role)`; `online=True` puts it on the cursor line's background. A role that is not in
 `THEME` is an error, so a typo is caught at once.
 
 | Role | Used for |
 |---|---|
 | `window`, `window_title`, `window_text` | the border of every window; its name (brighter); the plain text on it (position, the count you type) |
 | `caption`, `alert`, `success`, `muted`, `bold`, `dim` | help and totals; messages and questions; something running; secondary text; emphasis; less important text (same color) |
-| `good` / `warn` / `bad`, `error` / `warning` / `info` / `hint` | usage by value; diagnostics (`ui.style(diagnostic.severity)`) |
+| `good` / `warn` / `bad`, `error` / `warning` / `info` / `hint` | usage by value; diagnostics (`module_ui.style(diagnostic.severity)`) |
 | `folder`, `executable` | folders, runnable files |
 | `diff_*`, `keyword`, `string`, `function`, ... | git diffs and code |
 
-## Controllers (`input.py`)
+## Controllers (`module_input.py`)
 
-`ui.Canvas.key()` also returns what a controller does, so **every program that draws through `ui` answers to one**,
+`module_ui.Canvas.key()` also returns what a controller does, so **every program that draws through `ui` answers to one**,
 with no code of its own: d-pad / stick → up / down / left / right, `A` / Start → `Enter`, `B` → `Esc`, triggers → `PgUp` / `PgDn`.
 It needs read access to `/dev/input` (the `input` group). `arcadia` reads the pads itself (more actions, button
-mapping) through the same `input.Gamepads`.
+mapping) through the same `module_input.Gamepads`.
 
-## Standard flags (`cli.py`)
+## Standard flags (`module_cli.py`)
 
-Every tool gets its flags from `cli.py`, never from its own `argparse` setup, so a flag always means the same thing.
+Every tool gets its flags from `module_cli.py`, never from its own `argparse` setup, so a flag always means the same thing.
 
 ```python
-import cli
+import module_cli
 
-args = cli.parse("What it does.", "input", "dry-run", "verbose", many=("input",))
+args = module_cli.parse("What it does.", "input", "dry-run", "verbose", many=("input",))
 ```
 
 | Flag | Meaning |
@@ -241,9 +241,9 @@ args = cli.parse("What it does.", "input", "dry-run", "verbose", many=("input",)
 | `-j` `--json` | machine readable output |
 | `-C` `--compare` | compare against a list |
 
-`required=("input",)` makes a flag mandatory: the program refuses to start without it. Custom flags go through `Parser.add` and cannot reuse a standard short flag. Paths: `cli.path(value, "dir"|"file"|"any")` expands `~` and checks it, with one error message for all. Entry point: `cli.entry(main)` (quiet Ctrl-C). Config: `cli.config_dir(app)`, `cli.cache_dir(app)`, `cli.read_json`, `cli.load_json`, `cli.save_json` (atomic). Output helpers: `cli.info`, `cli.debug`, `cli.warn`, `cli.die`, `cli.show`. Running programs: `cli.need(tool)` (stops if missing), `cli.run(command, dry_run)` (runs it, or only shows it with `-n`) and `cli.capture(command)` (quiet, returns `(code, stdout)`).
+`required=("input",)` makes a flag mandatory: the program refuses to start without it. Custom flags go through `Parser.add` and cannot reuse a standard short flag. Paths: `module_cli.path(value, "dir"|"file"|"any")` expands `~` and checks it, with one error message for all. Entry point: `module_cli.entry(main)` (quiet Ctrl-C). Config: `module_cli.config_dir(app)`, `module_cli.cache_dir(app)`, `module_cli.read_json`, `module_cli.load_json`, `module_cli.save_json` (atomic). Output helpers: `module_cli.info`, `module_cli.debug`, `module_cli.warn`, `module_cli.die`, `module_cli.show`. Running programs: `module_cli.need(tool)` (stops if missing), `module_cli.run(command, dry_run)` (runs it, or only shows it with `-n`) and `module_cli.capture(command)` (quiet, returns `(code, stdout)`).
 
-## Standard keys (defined in `ui.NAV`)
+## Standard keys (defined in `module_ui.NAV`)
 
 | Action | Keys |
 |---|---|
@@ -265,9 +265,10 @@ Besides the standard keys, each program has its own. `arcadia` and `dtop` show t
 | Key | Does |
 |---|---|
 | `i` `k` / `N` + `i` `k` | move / jump N items (`55` then `k`) |
-| `j` `l`, `Tab` / `Shift-Tab` | change tab |
-| `[` `]`, `H` `L` | change group |
-| `Enter` | open |
+| `j` / `l` | back to the parent folder / into the selected folder |
+| `Tab` / `Shift-Tab`, `[` `]` | change tab |
+| `d` / `D` | delete the file / the whole folder (to the trash) |
+| `Enter` | open the file or folder |
 | `x` / `X` | close the game / close all |
 | `/` | search (the border becomes the search field) |
 | `Esc`, `Backspace` | back |
@@ -278,6 +279,11 @@ Besides the standard keys, each program has its own. `arcadia` and `dtop` show t
 A file opens in the core of its extension. PlayStation discs are `.chd` files named `.ps1` or `.ps2`, after the console.
 
 A running game shows on the right of the border as `▶ 2  1/60` (games open, position). With a controller, `Home` or `Select+Start` closes the game. The help is cut with `…` when the terminal is narrow (it needs about 170 columns).
+
+Every tab is a tree of folders in the one list window, named on its border (`roms/nintendo-64`): `l` goes into a folder,
+`j` comes back. `all/` lists every file of the tab at once; in `sources`, each source is a folder.
+Every folder and file on disk is listed, empty folders too; `Enter` on a file arcadia cannot open shows its path. A search (`/`) looks
+in everything below the current folder. With a controller, the d-pad walks the tree and `LB` / `RB` change the tab.
 
 **`dexplorer`** (three columns: the parent folder, the current one, and a preview of what is selected)
 
@@ -316,25 +322,25 @@ The output is meant to be captured (`files=$(dexplorer -i .)`): the screen is dr
 | `c` / `m` | sort by cpu / memory |
 | `:q` | quit |
 
-## Vim mode (`modal.py`)
+## Vim mode (`module_modal.py`)
 
 One module for the normal/insert modes, so changing a key or a behavior is done in **one** place. It reads the
-navigation from `ui.NAV` (through `ui.Navigator`) and never draws anything. `dexplorer`, `dtop`, `arcadia` and
+navigation from `module_ui.NAV` (through `module_ui.Navigator`) and never draws anything. `dexplorer`, `dtop`, `arcadia` and
 `deditor` all take their keys from it.
 
 ```python
-import modal
+import module_modal
 
-vim = modal.Modal(allow=("up", "down"), commands=("dd", " e"), insert_keys=("/",))
+vim = module_modal.Modal(allow=("up", "down"), commands=("dd", " e"), insert_keys=("/",))
 event = vim.feed(c.key())                      # None while waiting for the rest of a command (" " of " e")
 ```
 
 | `event.kind` | `event.value` |
 |---|---|
-| `move` | `up` `down` `left` `right` (the `ui.NAV` names); `event.count` repeats it: `55` then `k` = 55 down |
+| `move` | `up` `down` `left` `right` (the `module_ui.NAV` names); `event.count` repeats it: `55` then `k` = 55 down |
 | `mode` | `normal` or `insert` (already switched) |
 | `text` | a printable character typed in insert mode |
-| `command` | the line typed after `:` (`q`, `wq`); the ones that quit are in `modal.QUIT` |
+| `command` | the line typed after `:` (`q`, `wq`); the ones that quit are in `module_modal.QUIT` |
 | `key` | everything else: `x`, `enter`, `esc`, or a whole command (`dd`, ` e`) |
 
 | Option | Meaning |
@@ -348,7 +354,7 @@ event = vim.feed(c.key())                      # None while waiting for the rest
 - **Normal:** letters navigate and are never typed.
 - **Insert:** letters type; only `Ctrl-P` / `Ctrl-N` still navigate; `Esc` goes back to normal.
 - In a list program, insert mode is the search/filter field (`dtop`, `arcadia`).
-- `python3 modal.py` runs a small demo.
+- `python3 module_modal.py` runs a small demo.
 
 ## Editor config (`deditor.json`)
 
@@ -421,7 +427,7 @@ In insert mode: `Enter` keeps the indentation, `Tab` writes 8 spaces, `Ctrl-V` t
 
 ## Command-line programs
 
-No screen, same flags (`cli.py`), nothing implicit. `-n` shows what would happen and changes nothing.
+No screen, same flags (`module_cli.py`), nothing implicit. `-n` shows what would happen and changes nothing.
 
 | Program | Use |
 |---|---|
@@ -446,7 +452,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 | `pygments` (optional) | the base syntax colors of `deditor` and of the previews; without it only the language server colors show |
 | language servers (optional) | `clangd`, `zls`, `pyright-langserver`, `lua-language-server`, `typescript-language-server`, `bash-language-server`, `vscode-*-language-server`; each starts only if installed |
 | `wl-clipboard` | copy and paste in `deditor` |
-| `git` | git status, hunks and diffs in `deditor`, `ui.py` |
+| `git` | git status, hunks and diffs in `deditor`, `module_ui.py` |
 | `ffmpeg`, `ffprobe`, `mkvpropedit` | `dmedia` |
 | `firejail`, `wine` | `dfirejail` |
 | `rclone` | `ddrive` |
@@ -475,7 +481,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
   - `t` terminate and `x` kill (dtop): define the equivalent in dexplorer (delete?) and deditor;
   - mark/select is always `Space` where it makes sense (dexplorer); in deditor `Space` is insert/leader;
   - sort, filter and reverse use the same letters in every list (`/`, `r`, `s`?).
-- [ ] Move what is still `deditor`-specific into `ui.py`: wrapped scrolling with `scrolloff`
+- [ ] Move what is still `deditor`-specific into `module_ui.py`: wrapped scrolling with `scrolloff`
       (becomes a `TextView` component also usable for the `dexplorer` preview, which today shows the first lines only).
 - [ ] Apply `Navigator` to all of the `deditor` content (today it only uses `Navigator.lookup`
       for cursor movement; operators like `dw`, `d$` and counts like `3j` do not exist yet).

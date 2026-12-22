@@ -9,8 +9,8 @@ import re
 import urllib.parse
 from pathlib import Path
 
-from .base import RemoteFile, Result, Source, slugify
-from .net import Session
+from .module_base import RemoteFile, Result, Source, slugify
+from .module_net import Session
 
 
 def clean(text):

@@ -16,17 +16,17 @@ import zlib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-import cli
-import files
-import input
-import modal
-import osk
-import system
-import trash
-import ui
-import viewer
+import module_cli
+import module_files
+import module_input
+import module_modal
+import module_osk
+import module_system
+import module_trash
+import module_ui
+import module_viewer
 from sources import discover as source_names, folder as sources_folder
-from sources.browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
+from sources.module_browse import ROOT as SOURCES_TAB, Browser, is_virtual, source_of
 
 TAB_ORDER = ["roms", "musics", "animes", "movies"]
 IGNORED_FOLDERS = {"projects", "sources"}  # "sources" is the tab of the download sources
@@ -44,6 +44,8 @@ DOWNLOAD = "download"  # a remote file: Enter downloads it
 MORE = "more"          # next page of a search
 SAVED = "saved"        # something already downloaded
 MISSING = "missing"    # on the -F list but not in the library: shown with ☆, so what is lacking can be seen
+EVERYTHING = "all"     # the folder that lists every file of the tab at once
+ALL = "*"              # its name inside a path, which no real folder uses
 
 
 RULES = {
@@ -220,23 +222,23 @@ fi
 
 VIDEO_COMMAND = ["gamescope", "-f", "-W", "1920", "-H", "1080", "--", "mpv", "--vo=gpu"]
 MUSIC_COMMAND = ["mpv", "--no-video"]
-CACHE_DIR = cli.cache_dir("arcadia")
-CONFIG_DIR = cli.config_dir("arcadia")
+CACHE_DIR = module_cli.cache_dir("arcadia")
+CONFIG_DIR = module_cli.config_dir("arcadia")
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LOG_DIR = CACHE_DIR
 KILL_TIMEOUT = 3.0
 
-HELP = "ik move  jl tab  Enter open  x close  X close all  M move  d delete  / search  s online  o options  :q quit"
+HELP = "ik move  j back  l folder  Tab tab  Enter open  x close  X close all  M move  d delete  D folder  / search  s online  o options  :q quit"
 OPTIONS_HELP = "i k option  j l value  Enter or Esc close"
 PAD_PAUSED_HELP = "Home or Select+Start closes the game"
 
 
 def load_config():
-    return cli.load_json(CONFIG_FILE)
+    return module_cli.load_json(CONFIG_FILE)
 
 
 def save_config(config):
-    cli.save_json(CONFIG_FILE, config)
+    module_cli.save_json(CONFIG_FILE, config)
 
 
 def set_frontend_option(root, key, value):
@@ -271,7 +273,6 @@ class Entry:
     command: list = None
     needs: Path = None
     kind: str = ""
-    group: str = ""
     favorite: bool = False
 
 
@@ -401,8 +402,8 @@ BIND_STEPS = [
     ("confirm", "Confirm / open  (A / ✕)"),
     ("back", "Back  (B / ○)"),
     ("close", "Close selected  (X / □)"),
-    ("prev_sub", "Previous folder  (LB / L1)"),
-    ("next_sub", "Next folder  (RB / R1)"),
+    ("prev_sub", "Previous tab  (LB / L1)"),
+    ("next_sub", "Next tab  (RB / R1)"),
     ("page_up", "Page up  (LT / L2)"),
     ("page_down", "Page down  (RT / R2)"),
     ("select", "Select / Back / Share"),
@@ -413,7 +414,7 @@ BIND_STEPS = [
 
 @dataclass
 class Binder:
-    pad: input.Pad = None
+    pad: module_input.Pad = None
     step: int = 0
     codes: dict = field(default_factory=dict)
 
@@ -421,7 +422,7 @@ class Binder:
 def platform_color(label):
     if not label:
         return 0
-    return ui.label_role(label)
+    return module_ui.label_role(label)
 
 
 FAVORITES = set()  # {(platform folder, file name without extension)}, from the -F list
@@ -441,7 +442,7 @@ def load_favorites(list_file):
         data = json.loads(Path(list_file).expanduser().read_text())
         return {(platform, name) for platform, names in data["platforms"].items() for name in names}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        cli.die(f"Invalid list {list_file}: {error}")
+        module_cli.die(f"Invalid list {list_file}: {error}")
 
 
 def file_entry(root, tab, path):
@@ -451,7 +452,6 @@ def file_entry(root, tab, path):
     kind, core_name = rule
     folder = path.parent.relative_to(tab).as_posix()
     label = "" if folder == "." else folder
-    group = label.split("/")[0]
     name, needs = path.stem, None
     if kind == CORE:
         needs = root / CORES / f"{core_name}.so"
@@ -468,7 +468,7 @@ def file_entry(root, tab, path):
     else:
         command = [*VIDEO_COMMAND, str(path)]
     label = label or kind
-    return Entry(name, path, False, label, platform_color(label), str(path), command, needs, kind, group,
+    return Entry(name, path, False, label, platform_color(label), str(path), command, needs, kind,
                  favorite_key(root, path) in FAVORITES)
 
 
@@ -477,29 +477,42 @@ def missing_entries(root, tab, entries):
     if tab != root / "roms":
         return []
     have = {favorite_key(root, e.path) for e in entries}
-    return [Entry(name, tab / platform / name, False, platform, "dim", "", None, None, MISSING, platform, True)
+    return [Entry(name, tab / platform / name, False, platform, "dim", "", None, None, MISSING, True)
             for platform, name in sorted(FAVORITES - have)]
 
 
+def other_entry(path):
+    """A file arcadia has no way to open (an archive, a torrent, a partial download): listed all the same."""
+    label = "partial" if path.suffix == ".part" else path.suffix.lstrip(".")
+    return Entry(path.name, path, False, label, 0, str(path), kind=SAVED)
+
+
 def load_entries(root, tab):
-    entries = [e for e in (file_entry(root, tab, f) for f in files.walk(tab)) if e]
-    entries += missing_entries(root, tab, entries)
-    entries.sort(key=lambda e: (files.natural_key(e.name), e.label))
+    """Every file below a folder, in every tab: the ones that open and the ones that do not."""
+    games, others = [], []
+    for path in module_files.walk(tab):
+        entry = file_entry(root, tab, path)
+        if entry:
+            games.append(entry)
+        else:
+            others.append(other_entry(path))
+    entries = games + others + missing_entries(root, tab, games)  # only what opens counts as having a game
+    entries.sort(key=lambda e: (module_files.natural_key(e.name), e.label))
     return entries
 
 
 def load_tabs(root):
     order = {name: i for i, name in enumerate(TAB_ORDER)}
     tabs = {}
-    for folder in files.children(root):
+    for folder in module_files.children(root):
         if folder.is_dir() and folder.name not in IGNORED_FOLDERS:
             tabs[folder] = load_entries(root, folder)  # an empty folder is still a tab
-    folders = sorted(tabs, key=lambda d: (order.get(d.name, len(order)), files.natural_key(d.name)))
+    folders = sorted(tabs, key=lambda d: (order.get(d.name, len(order)), module_files.natural_key(d.name)))
     return [*(Entry(d.name, d, True) for d in folders), Entry("sources", SOURCES_TAB, True, kind=SOURCE)], tabs
 
 
 def source_entry(node):
-    """A sources.browse Node as a list row."""
+    """A sources.module_browse Node as a list row."""
     kinds = {"folder": SOURCE, "file": DOWNLOAD, "more": MORE, "saved": SAVED}
     remote = node.kind == "file"  # on the site, not on disk: Enter downloads it
     label = f"↓ {node.info}".strip() if remote else node.label
@@ -508,9 +521,11 @@ def source_entry(node):
 
 
 # Navigation comes from ui.NAV (through ui.Navigator); this table only has what is specific to the launcher.
+# left / right (j l, the d-pad) walk the tree: "prev_tab" / "next_tab" are the names module_input.py gives the d-pad.
+# "prev_sub" / "next_sub" (Tab, LB / RB) change the tab.
 NAV_ACTIONS = {"up": "up", "down": "down", "left": "prev_tab", "right": "next_tab"}
 KEYS = {
-    "tab": "next_tab", "shift-tab": "prev_tab",
+    "tab": "next_sub", "shift-tab": "prev_sub",
     "[": "prev_sub", "H": "prev_sub",
     "]": "next_sub", "L": "next_sub",
     "enter": "confirm",
@@ -530,7 +545,7 @@ KEYS = {
 
 
 def key_action(key):
-    return NAV_ACTIONS.get(ui.Navigator.lookup(key)) or KEYS.get(key)
+    return NAV_ACTIONS.get(module_ui.Navigator.lookup(key)) or KEYS.get(key)
 
 
 class App:
@@ -539,15 +554,14 @@ class App:
         self.root = root
         self.sources = sources_folder(root)
         self.lists = {}
-        self.running_attr = ui.style("success")
-        self.tabs = ui.ListView(horizontal=True)  # the categories
-        self.chips = ui.ListView(horizontal=True)  # the groups of the category, on one row
+        self.running_attr = module_ui.style("success")
+        self.tabs = module_ui.ListView(horizontal=True)  # the categories
         self.list_top, self.list_rows = 4, 10  # first row and height of the list, set when drawing
-        self.sub = {}
-        self.source_names = list(source_names())  # the groups of the sources tab
+        self.trees = {}  # folder -> (the flat list it came from, its rows)
+        self.source_names = list(source_names())  # the folders of the sources tab
         self.stack = []
         self.cat = 0
-        self.vim = modal.Modal(insert_keys=("/",))  # insert mode = the search field
+        self.vim = module_modal.Modal(insert_keys=("/",))  # insert mode = the search field
         self.query = ""
         self.confirm_quit = False
         self.confirm_delete = None  # (path, text) waiting for y
@@ -558,7 +572,7 @@ class App:
         self.running = []
         self.config = load_config()
         self.sounds = Sounds(self.config.get("sound", True))
-        self.pads = input.Gamepads(self.config, save_config)
+        self.pads = module_input.Gamepads(self.config, save_config)
         self.categories, self.cache = load_tabs(root)
         self.browser = Browser(self.sources)
         for name in self.browser.factories:  # a source that keeps an index on disk (local) builds it in the background now
@@ -571,11 +585,11 @@ class App:
 
     @property
     def searching(self):
-        return self.vim.mode == modal.INSERT
+        return self.vim.mode == module_modal.INSERT
 
     @searching.setter
     def searching(self, on):
-        self.vim.set_mode(modal.INSERT if on else modal.NORMAL)
+        self.vim.set_mode(module_modal.INSERT if on else module_modal.NORMAL)
 
     @property
     def cwd(self):
@@ -601,24 +615,15 @@ class App:
         return self.cache[path]
 
     def source_folder(self, name):
-        """The folder of a source, read like a library folder (created when missing). What is not a known
-        type is listed too (an archive, a partial download), so nothing downloaded is ever hidden."""
+        """The folder of a source, read like a library folder (created when missing)."""
         folder = self.sources / name
         folder.mkdir(parents=True, exist_ok=True)
-        entries = load_entries(self.root, folder)
-        known = {e.path for e in entries}
-        for file in sorted(files.walk(folder), key=lambda p: files.natural_key(p.name)):
-            if file not in known:
-                label = "partial" if file.suffix == ".part" else file.suffix.lstrip(".")
-                entries.append(Entry(file.name, file, False, label, 0, str(file), kind=SAVED, group=file.parent.name
-                                     if file.parent != folder else ""))
-        return entries
+        return load_entries(self.root, folder)
 
     def load_virtual(self, path, quiet=False):
         """Fill the rows of a sources folder. False, with a message, if it fails."""
         if len(path.parts) == 1:  # the tab: everything saved, each source a group like the folders of the other tabs
-            self.cache[path] = [replace(e, group=name) for name in sorted(self.source_names)
-                                for e in self.source_folder(name)]
+            self.cache[path] = [e for name in sorted(self.source_names) for e in self.source_folder(name)]
             return True
         if len(path.parts) == 2:  # <source>: the real folder on disk
             self.cache[path] = self.source_folder(path.parts[1])
@@ -634,39 +639,95 @@ class App:
         self.cache[path] = [source_entry(n) for n in nodes]
         return True
 
-    def groups(self):
-        if self.cwd == SOURCES_TAB:  # every source is a group, also the ones with nothing saved yet
-            return ["all", *sorted(self.source_names)]
-        names = sorted({e.group for e in self.entries() if e.group}, key=files.natural_key)
-        return ["all", *names] if names else []
+    # --- the tree: every tab is a folder, walked like in dexplorer ------------------------------------------
 
-    @property
-    def group(self):
-        groups = self.groups()
-        if not groups:
-            return ""
-        index = min(self.sub.get(self.cwd, 0), len(groups) - 1)
-        return "" if index == 0 else groups[index]
+    def tree(self, folder, flat):
+        """The rows of `folder`: every subfolder on disk (empty ones too), then its files, out of the flat list of
+        everything below it."""
+        known = self.trees.get(folder)
+        if known and known[0] is flat:
+            return known[1]
+        folders, found = {p.name for p in module_files.children(folder) if p.is_dir()}, []
+        for entry, rest in self.below(folder, flat):
+            name, deeper, _ = rest.partition(os.sep)
+            if deeper:
+                folders.add(name)
+            else:
+                found.append(entry)
+        rows = [Entry(name, folder / name, True) for name in sorted(folders, key=module_files.natural_key)] + found
+        self.trees[folder] = (flat, rows)
+        return rows
 
-    @property
-    def view(self):
-        return self.cwd, self.group
+    @staticmethod
+    def below(folder, flat):
+        """(entry, its path inside `folder`) of the entries under a folder. By text: a tab may have 30 thousand
+        files, and Path.parents is far too slow for that."""
+        prefix = os.path.join(str(folder), "")
+        for entry in flat:
+            path = str(entry.path)
+            if path.startswith(prefix):
+                yield entry, path[len(prefix):]
+
+    def everything(self, folder):
+        return Entry("all", folder / ALL, True, kind=EVERYTHING)
+
+    def rows(self, path=None):
+        """What a folder shows. The path is a library folder, or a virtual one of the sources tab."""
+        path = path or self.cwd
+        if path.name == ALL:
+            return self.entries(path.parent)
+        if path == SOURCES_TAB:  # every source is a folder, also the ones with nothing saved yet
+            return [self.everything(path), *(Entry(name, path / name, True, kind=SOURCE)
+                                             for name in sorted(self.source_names))]
+        if is_virtual(path):
+            if len(path.parts) == 2:  # <source>: what was saved from it, a folder on disk
+                return self.tree(self.sources / path.parts[1], self.entries(path))
+            return self.entries(path)  # search results and what is inside them
+        if self.sources in path.parents:  # deeper inside what a source saved
+            name = path.relative_to(self.sources).parts[0]
+            return self.tree(path, self.entries(SOURCES_TAB / name))
+        if not self.categories:
+            return []
+        tab = self.categories[self.cat].path
+        rows = self.tree(path, self.entries(tab))
+        return [self.everything(tab), *rows] if path == tab and any(e.is_dir for e in rows) else rows
+
+    def flat(self, path):
+        """Every file below a folder, however deep: what the search looks in."""
+        if path.name == ALL or path == SOURCES_TAB:
+            return self.entries(path.parent if path.name == ALL else path)
+        if is_virtual(path):
+            return self.entries(path)
+        if self.sources in path.parents:
+            flat = self.entries(SOURCES_TAB / path.relative_to(self.sources).parts[0])
+        else:
+            flat = self.entries(self.categories[self.cat].path) if self.categories else []
+        return [e for e, _ in self.below(path, flat)]
+
+    def source_name(self):
+        """The source the current folder belongs to, or ""."""
+        path = self.cwd
+        if is_virtual(path):
+            name = source_of(path)
+            return "" if name == ALL else name
+        return path.relative_to(self.sources).parts[0] if self.sources in path.parents else ""
+
+    def crumb(self):
+        """Where we are, in words: roms/nintendo-64."""
+        path = self.cwd
+        if is_virtual(path) and path != SOURCES_TAB and path.name != ALL and self.browser is not None:
+            return self.browser.crumb(path)
+        return "/".join([self.category, *("all" if p.name == ALL else p.name for p in self.stack)])
 
     def visible(self):
         words = self.query.lower().split()
-        entries = self.entries()
-        if self.group:
-            entries = [e for e in entries if e.group == self.group]
         if not words:
-            return entries
-        return [
-            e for e in entries
-            if all(w in f"{e.name} {e.label}".lower() for w in words)
-        ]
+            return self.rows()
+        return [e for e in self.flat(self.cwd) if all(w in f"{e.name} {e.label}".lower() for w in words)]
 
     @property
     def listview(self):
-        return self.lists.setdefault(self.view, ui.ListView())
+        return self.lists.setdefault(self.cwd, module_ui.ListView())
 
     def selected(self, items):
         if not items:
@@ -680,13 +741,6 @@ class App:
             self.listview.move(delta, len(items))
             if self.listview.cursor != old:
                 self.sounds.play("move")
-
-    def switch_sub(self, delta):
-        groups = self.groups()
-        if len(groups) > 1:
-            index = min(self.sub.get(self.cwd, 0), len(groups) - 1)
-            self.sub[self.cwd] = (index + delta) % len(groups)
-            self.sounds.play("tab")
 
     def switch_category(self, delta):
         if self.categories and (len(self.categories) > 1 or self.stack):
@@ -756,20 +810,20 @@ class App:
             return e.kind == CORE and e.needs and e.needs.stem.startswith("file-")
         if not reader(entry):
             return None
-        cores = viewer.read_cores(self.root / CORES)
+        cores = module_viewer.read_cores(self.root / CORES)
         items = [(str(e.path), e.needs.stem) for e in self.visible() if reader(e) and e.needs.stem in cores]
         start = next((i for i, (path, _) in enumerate(items) if path == str(entry.path)), None)
         if start is None:
             return None
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         runs_file = LOG_DIR / f"{self.category}.runs"
-        runs_file.write_text(viewer.runs_text(viewer.runs(items[start:] + items[:start], cores), self.root / CORES))
+        runs_file.write_text(module_viewer.runs_text(module_viewer.runs(items[start:] + items[:start], cores), self.root / CORES))
         return ["mangohud", str(self.root / EMULATOR), "--runs", str(runs_file)]
 
     def close(self, run):
         if run.deadline:
             return
-        run.targets = system.process_tree(run.proc.pid)
+        run.targets = module_system.process_tree(run.proc.pid)
         send(run.targets, signal.SIGTERM)
         run.deadline = time.monotonic() + KILL_TIMEOUT
 
@@ -784,7 +838,7 @@ class App:
             code = run.proc.poll()
 
             if run.deadline:
-                leftovers = {p for p in run.targets if system.alive(p)}
+                leftovers = {p for p in run.targets if module_system.alive(p)}
                 if leftovers and now >= run.deadline:
                     send(leftovers, signal.SIGKILL)
                 if code is None or leftovers:
@@ -831,31 +885,22 @@ class App:
             c.refresh()
             return
 
-        # window 1: the categories, named "arcadia" on its bottom border; window 2: the groups of the category, if any
-        names = self.groups()
-        top = 6 if names else 3  # where the list window starts
+        # window 1: the tabs, named "arcadia" on its bottom border
         c.box(0, 0, 3, w, "arcadia", right=self.status_text())
         self.tabs.cursor = self.cat
         self.tabs.draw(c, 1, 2, 1, w - 4, [cat.name for cat in self.categories])
-        if names:
-            c.box(3, 0, 3, w)
-            self.chips.cursor = names.index(self.group) if self.group else 0
-            self.chips.draw(c, 4, 2, 1, w - 4, names)
 
-        # window 3: the list, named after the category on its bottom border, position on the right
-        self.list_top, self.list_rows = top + 1, h - top - 3
+        # window 2: the current folder, named on its bottom border (roms/nintendo-64), position on the right
+        self.list_top, self.list_rows = 4, h - 6
         items = self.visible()
         current = self.selected(items)
-        title = f"{self.category}/{self.group}" if self.group else self.category
-        if is_virtual(self.cwd) and self.browser is not None:
-            title = self.browser.crumb(self.cwd)
         if self.mover:
-            c.box(top, 0, h - top, w, "move to")
+            c.box(3, 0, h - 3, w, "move to")
             self.draw_mover(h, w)
             c.refresh()
             return
         if self.options_view:
-            c.box(top, 0, h - top, w, "options")
+            c.box(3, 0, h - 3, w, "options")
             self.draw_options(h, w)
             c.refresh()
             return
@@ -863,11 +908,11 @@ class App:
         if self.running:
             position = f"▶ {len(self.running)}  {position}"
         footer, footer_role = self.footer(current)
-        self.vim.draw(c, h - 1, c.box(top, 0, h - top, w, title, right=position, footer=footer, footer_role=footer_role,
-                                      reserve=self.vim.width))
+        self.vim.draw(c, h - 1, c.box(3, 0, h - 3, w, self.crumb(), right=position, footer=footer,
+                                      footer_role=footer_role, reserve=self.vim.width))
 
         if current is None:
-            c.put(self.list_top, 3, "No matches" if self.query else "Empty folder", ui.style("dim"))
+            c.put(self.list_top, 3, "No matches" if self.query else "Empty folder", module_ui.style("dim"))
         else:
             label_w = min(20, max(6, *(len(e.label) for e in items)))
 
@@ -876,11 +921,12 @@ class App:
                 mark = "▶" if run else ("›" if is_sel else " ")
                 name = ("☆ " if entry.kind == MISSING else "★ " if entry.favorite else "") + entry.name + ("/" if entry.is_dir else "")
                 name_w = w_ - label_w - 8
-                line = f" {mark} {ui.clip(name, name_w):<{name_w}}"
-                c_.put(y, x, line, ui.highlight() if is_sel else (self.running_attr if run else 0))
+                line = f" {mark} {module_ui.clip(name, name_w):<{name_w}}"
+                attr = self.running_attr if run else module_ui.style("folder") if entry.is_dir else 0
+                c_.put(y, x, line, module_ui.highlight() if is_sel else attr)
                 if entry.favorite and not is_sel:  # the star, in the accent color
-                    c_.put(y, x + 3, "☆" if entry.kind == MISSING else "★", ui.style("accent"))
-                label_attr = ui.style(entry.color or "dim", bold=True)
+                    c_.put(y, x + 3, "☆" if entry.kind == MISSING else "★", module_ui.style("accent"))
+                label_attr = module_ui.style(entry.color or "dim", bold=True)
                 c_.put(y, x + w_ - label_w - 2, f"{entry.label:>{label_w}}", label_attr)
 
             self.listview.draw(c, self.list_top, 1, self.list_rows, w - 2, items, paint)
@@ -922,13 +968,16 @@ class App:
         for i, (option, choices, value) in enumerate(self.option_rows()):
             shown = value if value else f"frontend ({option['current']})"
             line = f" {option['key']:<20} ‹ {shown} ›"
-            self.c.put(self.list_top + i, 2, ui.clip(line, w - 4), ui.highlight() if i == view["row"] else 0)
-        self.c.put(h - 1, 1, OPTIONS_HELP, ui.style("dim"))
+            self.c.put(self.list_top + i, 2, module_ui.clip(line, w - 4), module_ui.highlight() if i == view["row"] else 0)
+        self.c.put(h - 1, 1, OPTIONS_HELP, module_ui.style("dim"))
 
     # --- delete: anything listed goes to the trash (dtrash restore brings it back) ------------------------------
 
     def ask_delete(self, entry):
         if entry is None:
+            return
+        if entry.is_dir and self.real_folder(entry.path):
+            self.fail("D deletes a whole folder")
             return
         if entry.kind in (DOWNLOAD, MORE) or is_virtual(entry.path) or not entry.path.exists():
             self.fail("That is not on the disk, there is nothing to delete")
@@ -937,19 +986,24 @@ class App:
         else:
             self.confirm_delete = (entry.path, entry.name)
 
-    def group_folder(self):
-        """The folder of the group (chip) being shown: library/<tab>/<group>, or sources/<source>."""
-        if not self.group or self.stack:
+    def real_folder(self, path):
+        """The folder on disk that a folder row stands for. None for a tab, "all" and search results."""
+        if path.name == ALL or path == SOURCES_TAB:
             return None
-        return self.sources / self.group if self.cwd == SOURCES_TAB else self.cwd / self.group
+        if is_virtual(path):
+            return self.sources / path.parts[1] if len(path.parts) == 2 else None
+        return None if any(path == tab.path for tab in self.categories) else path
 
-    def ask_delete_group(self):
-        folder = self.group_folder()
+    def ask_delete_folder(self, items):
+        """`D`: the selected folder, or else the current one, with everything inside."""
+        entry = self.selected(items)
+        path = entry.path if entry and entry.is_dir else self.cwd
+        folder = self.real_folder(path)
         if folder is None or not folder.is_dir():
-            self.fail("Pick a group first ([ ] or H L): d deletes the selected item, D the whole group")
+            self.fail("There is no folder to delete here: d deletes the selected file")
             return
-        count = sum(1 for e in self.visible() if not e.is_dir)
-        self.confirm_delete = (folder, f"the whole group {self.group} ({count} items)")
+        count = sum(1 for e in self.flat(path) if e.path.exists())
+        self.confirm_delete = (folder, f"the whole folder {folder.name} ({count} items)")
 
     def answer_delete(self, yes):
         path, _ = self.confirm_delete
@@ -957,7 +1011,7 @@ class App:
         if not yes:
             return
         try:
-            trash.send(path)
+            module_trash.send(path)
             item = path.parent  # <library>/sources/<source>/<item>: drop the item folder if it is empty now
             if item.parent.parent == self.sources and item.is_dir() and not any(item.iterdir()):
                 item.rmdir()
@@ -984,7 +1038,7 @@ class App:
         rows = [(f"✓ move here  ({folder.relative_to(self.root) if folder != self.root else '.'})", folder, "here")]
         if folder != self.root:
             rows.append((".. up", folder.parent, "open"))
-        rows += [(f"{d.name}/", d, "open") for d in sorted(files.children(folder), key=lambda d: files.natural_key(d.name))
+        rows += [(f"{d.name}/", d, "open") for d in sorted(module_files.children(folder), key=lambda d: module_files.natural_key(d.name))
                  if d.is_dir() and not d.name.startswith(".")]
         return rows
 
@@ -992,12 +1046,12 @@ class App:
         rows = self.mover_rows()
         view = self.mover
         view["row"] = min(view["row"], len(rows) - 1)
-        self.c.put(self.list_top, 2, ui.clip(f"{view['source'].name}  →", w - 4), ui.style("dim"))
+        self.c.put(self.list_top, 2, module_ui.clip(f"{view['source'].name}  →", w - 4), module_ui.style("dim"))
         room = max(1, h - self.list_top - 4)
         start = max(0, min(view["row"] - room // 2, len(rows) - room))
         for i, (label, _, _) in enumerate(rows[start:start + room], start):
-            self.c.put(self.list_top + 1 + i - start, 2, ui.clip(f" {label}", w - 4), ui.highlight() if i == view["row"] else 0)
-        self.c.put(h - 1, 1, "i k choose  Enter open/move here  Esc up/cancel", ui.style("dim"))
+            self.c.put(self.list_top + 1 + i - start, 2, module_ui.clip(f" {label}", w - 4), module_ui.highlight() if i == view["row"] else 0)
+        self.c.put(h - 1, 1, "i k choose  j l up / into  Enter open/move here  Esc up/cancel", module_ui.style("dim"))
 
     def handle_mover_action(self, action):
         view = self.mover
@@ -1013,7 +1067,11 @@ class App:
                 self.sounds.play("enter")
             else:
                 self.finish_move(path)
-        elif action == "back":
+        elif action == "next_tab":  # l: into the folder
+            _, path, kind = rows[min(view["row"], len(rows) - 1)]
+            if kind == "open":
+                view["folder"], view["row"] = path, 0
+        elif action in ("back", "prev_tab"):
             if view["folder"] == self.root:
                 self.mover = None
             else:
@@ -1036,7 +1094,7 @@ class App:
         except OSError as error:
             self.fail(f"move failed: {error}")
             return
-        self.cache.pop(SOURCES_TAB / source_of(self.cwd), None)
+        self.cache.pop(SOURCES_TAB / self.source_name(), None)
         self.cache.pop(SOURCES_TAB, None)
         self.categories, tabs = load_tabs(self.root)
         self.cache.update(tabs)
@@ -1099,7 +1157,7 @@ class App:
             self.start_download(entry)
         elif entry.kind == MORE:
             self.more_results(entry)
-        elif entry.is_dir and is_virtual(entry.path) and entry.path not in self.cache:
+        elif entry.is_dir and entry.kind != EVERYTHING and is_virtual(entry.path) and entry.path not in self.cache:
             self.message = f"Loading {entry.name}…"  # the files of a result: one request, because Enter asked for it
             self.draw()
             if self.load_virtual(entry.path):
@@ -1116,16 +1174,21 @@ class App:
 
     def find_online(self):
         """`s` in a source: ask for a text and search it now. Nothing is requested before this."""
-        name = (source_of(self.cwd) or self.group) if self.category == "sources" else ""
+        name = ""
+        if self.category == "sources":
+            name = self.source_name()
+            current = self.selected(self.visible())
+            if not name and current and current.kind == SOURCE:  # at the top: the selected source
+                name = current.name
         if not name:
-            self.fail("Pick a source first (sources tab, [ ] or H L)")
+            self.fail("Pick a source first (sources tab, select its folder)")
             return
         if self.browser is None:
             self.browser = Browser(self.sources)
         if not self.browser.can_search(name):
             self.fail(f"{name} has no search")
             return
-        self.osk, self.osk_source = osk.Osk(f"search {name}"), name
+        self.osk, self.osk_source = module_osk.Osk(f"search {name}"), name
 
     def finish_search(self, text):
         name, text = self.osk_source, text.strip()
@@ -1142,7 +1205,7 @@ class App:
         if not self.load_virtual(path) or not self.cache[path]:
             self.fail(f"nothing found for “{text}”")
             return
-        self.stack = [path]
+        self.stack = [SOURCES_TAB / name, path]
         self.clear_search()
         self.message = ""
         self.sounds.play("enter")
@@ -1236,7 +1299,8 @@ class App:
     def reload(self):
         self.categories, self.cache = load_tabs(self.root)
         self.cat = min(self.cat, max(0, len(self.categories) - 1))
-        self.stack = [p for p in self.stack if p.is_dir()]
+        self.stack = [p for p in self.stack
+                      if p.name == ALL or p.is_dir() or (is_virtual(p) and len(p.parts) == 2)]
         self.message = "Reloaded"
         self.sounds.play("tab")
 
@@ -1261,13 +1325,15 @@ class App:
         elif action == "page_down":
             self.move(page, items)
         elif action == "prev_tab":
-            self.switch_category(-1)
+            self.back()
         elif action == "next_tab":
-            self.switch_category(1)
+            current = self.selected(items)
+            if current and current.is_dir:
+                self.open(current)
         elif action == "prev_sub":
-            self.switch_sub(-1)
+            self.switch_category(-1)
         elif action == "next_sub":
-            self.switch_sub(1)
+            self.switch_category(1)
         elif action == "confirm":
             current = self.selected(items)
             if current:
@@ -1299,7 +1365,7 @@ class App:
         elif action == "delete":
             self.ask_delete(self.selected(items))
         elif action == "delete_group":
-            self.ask_delete_group()
+            self.ask_delete_folder(items)
         elif action == "options":
             self.open_options("game", items)
         elif action == "options_global":
@@ -1361,7 +1427,7 @@ class App:
                 self.searching = False
                 self.open(current)
             return
-        field = ui.Input(self.query)
+        field = module_ui.Input(self.query)
         if field.handle(event.value):
             self.query = field.text
             self.listview.cursor = 0
@@ -1396,12 +1462,12 @@ class App:
         if event is None:
             return False
         if event.kind == "mode":
-            if event.value == modal.NORMAL:  # Esc while searching
+            if event.value == module_modal.NORMAL:  # Esc while searching
                 self.clear_search()
                 self.sounds.play("back")
             return False
         if event.kind == "command":
-            return event.value in modal.QUIT and self.do("quit", items)
+            return event.value in module_modal.QUIT and self.do("quit", items)
         if self.searching and event.kind != "move":
             self.handle_search_event(event, items)
             return False
@@ -1409,8 +1475,8 @@ class App:
             action = NAV_ACTIONS.get(event.value)
             if action in ("up", "down"):
                 self.move(event.count if action == "down" else -event.count, items)
-            elif action in ("prev_tab", "next_tab"):
-                self.switch_category(event.count if action == "next_tab" else -event.count)
+            else:
+                return self.do(action, items)
             return False
         action = KEYS.get(event.value)
         return action is not None and self.do(action, items)
@@ -1495,24 +1561,24 @@ def compare(root, list_file):
         data = json.loads(Path(list_file).expanduser().read_text())
         platforms = data["platforms"]
     except (OSError, ValueError, KeyError, TypeError) as error:
-        cli.die(f"Invalid list {list_file}: {error}")
+        module_cli.die(f"Invalid list {list_file}: {error}")
     possible = set(data.get("possible", []))
     base = root / "roms"
     if not base.is_dir():
-        cli.die(f"Folder not found: {base}")
+        module_cli.die(f"Folder not found: {base}")
     found = {}
     for folder in sorted(p for p in base.iterdir() if p.is_dir() and not p.name.startswith(".")):
-        found[folder.name] = {f.stem for f in files.walk(folder)}
+        found[folder.name] = {f.stem for f in module_files.walk(folder)}
     listed = sum(len(v) for v in platforms.values())
     problems = 0
     print(f"Listed ROMs: {listed}")
     for platform in sorted(set(platforms) | set(found)):
         want, have = set(platforms.get(platform, [])), found.get(platform)
         if have is None:
-            cli.warn(f"Directory not found: {platform}")
+            module_cli.warn(f"Directory not found: {platform}")
             have = set()
         if platform not in platforms:
-            cli.warn(f"Platform not in list: {platform}")
+            module_cli.warn(f"Platform not in list: {platform}")
         for name in sorted(want - have):
             print(f"[ MISSING ] {platform}/{name}")
         for name in sorted(have - want):
@@ -1525,19 +1591,19 @@ def compare(root, list_file):
 
 
 def main():
-    parser = cli.Parser("ROM launcher for a library folder.", "input", "compare", "favorites", required=("input",))
+    parser = module_cli.Parser("ROM launcher for a library folder.", "input", "compare", "favorites", required=("input",))
     parser.add("--sources", nargs=argparse.REMAINDER, metavar="ARGS",
                help="downloads, must come last: [name list|files|get [url]] (no name lists the sources)")
     args = parser.parse()
-    root = cli.path(args.input, "dir").resolve()
+    root = module_cli.path(args.input, "dir").resolve()
     if args.sources is not None:
-        from sources.commands import run
+        from sources.module_commands import run
         return run(root, args.sources)
     if args.compare:
         return compare(root, args.compare)
     if args.favorites:
         FAVORITES.update(load_favorites(args.favorites))
-    ui.run(lambda c: App(c, root).run(), pads=False)  # the App reads the controllers itself
+    module_ui.run(lambda c: App(c, root).run(), pads=False)  # the App reads the controllers itself
 
 
 if __name__ == "__main__":

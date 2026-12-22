@@ -3,10 +3,10 @@ import argparse
 import dataclasses
 import json
 
-import cli
+import module_cli
 
 from . import discover, folder
-from .net import show
+from .module_net import show
 
 
 def pick(files, args):
@@ -19,8 +19,8 @@ def pick(files, args):
 
 
 def run(root, argv):
-    sources = discover()
-    parser = cli.Parser("Browse and download from a source.", "json", "dry-run", prog="arcadia.py -i <library> --sources")
+    sources = discover(root)
+    parser = module_cli.Parser("Browse and download from a source.", "json", "dry-run", prog="arcadia.py -i <library> --sources")
     parser.add_argument("source", nargs="?", choices=sorted(sources))
     parser.add_argument("action", nargs="?", choices=["list", "files", "get"])
     parser.add_argument("url", nargs="?")
@@ -40,9 +40,9 @@ def run(root, argv):
         execute(root, args, source)
     except OSError as error:  # URLError and HTTPError are OSErrors
         hint = " (rate limited, wait a bit and retry)" if getattr(error, "code", 0) == 429 else ""
-        cli.die(f"{error}{hint}")
+        module_cli.die(f"{error}{hint}")
     except RuntimeError as error:
-        cli.die(str(error))
+        module_cli.die(str(error))
 
 
 def execute(root, args, source):
@@ -55,7 +55,7 @@ def execute(root, args, source):
                 print(f"{i:3d}  {r.title}  [{r.author}]\n     {r.url}")
         return
     if not args.url:
-        cli.die("a URL is required")
+        module_cli.die("a URL is required")
     result, files = source.files(args.url)
     if args.action == "files":
         if args.json:
@@ -67,12 +67,12 @@ def execute(root, args, source):
         return
     chosen = pick(files, args)
     if len(chosen) != 1:
-        cli.die(f"{len(chosen)} files match; narrow with --file N or --platform")
+        module_cli.die(f"{len(chosen)} files match; narrow with --file N or --platform")
     file = chosen[0]
     target = source.destination(folder(root), result, file)
-    cli.info(f"{file.name} -> {target}")
+    module_cli.info(f"{file.name} -> {target}")
     if args.dry_run:
         return
-    source.fetch(folder(root), result, file, show, lambda text: cli.info(f"\n{text}"))
+    source.fetch(folder(root), result, file, show, lambda text: module_cli.info(f"\n{text}"))
     print()
     print(target)

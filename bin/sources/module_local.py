@@ -1,7 +1,7 @@
 """A source that is a folder already on a disk (a dump): nothing is downloaded, the file is copied.
 
 Declared in sources/sites/<name>.json with a "local" block (see sites/minerva.json):
-    "local": {"root": "...", "cores": "...",
+    "local": {"root": "...", "cores": "...",   (relative paths start at the library)
               "platforms": {"<platform>": {"folder": "<under root>", "as": ".ext", "extract": "ext", "sets": true}}}
 
   as       extension the frontend runs; for a zip kept as it is, the zip is only renamed to it
@@ -18,10 +18,10 @@ import zipfile
 import zlib
 from pathlib import Path
 
-import cli
+import module_cli
 
-from .base import RemoteFile, Result, Source, slugify
-from .net import Session
+from .module_base import RemoteFile, Result, Source, slugify
+from .module_net import Session
 
 PAGE = 50
 
@@ -48,19 +48,20 @@ def complete(path, wanted):
 class LocalSource(Source):
     searchable = True
 
-    def __init__(self, spec):
+    def __init__(self, spec, library=None):
         self.name = spec["name"]
         self.description = spec.get("description", "")
         local = spec["local"]
-        self.root = Path(local["root"]).expanduser()
-        self.cores = Path(local.get("cores", "")).expanduser()
+        base = Path(library or ".")
+        self.root = base / Path(local["root"]).expanduser()  # an absolute path stays as it is
+        self.cores = base / Path(local.get("cores", "")).expanduser()
         self.platforms = local["platforms"]
         self.session = Session()  # the copy is a file:// read, which Session.download handles like any url
         self.index = {}
         self.lock = threading.Lock()  # the background warm-up and a search never index the same platform at once
         self.warming = False
-        self.cache = cli.cache_dir("arcadia") / f"{self.name}-checked.json"
-        self.checked, self.dirty = cli.load_json(self.cache), False
+        self.cache = module_cli.cache_dir("arcadia") / f"{self.name}-checked.json"
+        self.checked, self.dirty = module_cli.load_json(self.cache), False
 
     def warm(self):
         """Index every platform now (run it in a thread when the program starts): the first search is the slow
@@ -110,7 +111,7 @@ class LocalSource(Source):
 
     def save_checked(self):
         if self.dirty:
-            cli.save_json(self.cache, self.checked)
+            module_cli.save_json(self.cache, self.checked)
             self.dirty = False
 
     def search(self, query, page=1):
@@ -142,4 +143,4 @@ class LocalSource(Source):
 
     def steps(self, result):
         extension = self.rule(result).get("extract")
-        return [{"extract": True}, {"pick": [extension]}, {"rename": "{slug}{suffix}"}] if extension else []
+        return [{"extract": True}, {"pick": [extension]}, {"rename": "{slug}" + self.rule(result)["as"]}] if extension else []

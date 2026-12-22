@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import discover
-from .base import slugify
+from .module_base import slugify
 
 ROOT = Path("@sources")
 FOLDER, FILE, MORE, SAVED = "folder", "file", "more", "saved"
@@ -40,7 +40,7 @@ def source_of(path):
 class Browser:
     def __init__(self, library):
         self.root = Path(library)
-        self.factories = discover()
+        self.factories = discover(self.root.parent)  # root is <library>/sources
         self.live = {}      # source name -> instance (one session each)
         self.queries = {}   # search path -> (source name, text)
         self.found = {}     # search path -> [Result]

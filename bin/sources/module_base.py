@@ -4,7 +4,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .pipeline import run_steps
+from .module_pipeline import run_steps
 
 
 @dataclass
@@ -54,7 +54,7 @@ class Source:
         return Path(root) / self.name / slugify(result.title) / f"{slugify(result.title)}{suffix}"
 
     def steps(self, result):
-        """Post-download steps (see pipeline.py) for this result. None by default."""
+        """Post-download steps (see module_pipeline.py) for this result. None by default."""
         return []
 
     def fetch(self, root, result, file, progress=None, stage=None):
