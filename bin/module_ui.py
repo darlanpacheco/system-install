@@ -15,7 +15,7 @@ import module_git
 import module_input
 
 # ---- Theme: the only place in the project that picks colors ----
-# Other files ask for a role by name (ui.style("keyword")) and never for a color. To change the look, edit
+# Other files ask for a role by name (module_ui.style("keyword")) and never for a color. To change the look, edit
 # THEME (role -> palette color), LSP_TOKENS / SYNTAX (what is a keyword, a string...) or PALETTE.
 
 # The palette is Ranger's four colors (green, blue, red, white) as Ranger renders them in this terminal (measured on
@@ -225,7 +225,7 @@ class Canvas:
     def __init__(self, scr, pads=None):
         self.scr = scr
         self.toast_text, self.toast_until = "", 0
-        self.pads = pads  # input.Gamepads: its buttons come out of key() as keys
+        self.pads = pads  # module_input.Gamepads: its buttons come out of key() as keys
         self.queued = []  # keys from the pads not returned yet
 
     def size(self):

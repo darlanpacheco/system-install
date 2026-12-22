@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Modal input for any program: a normal mode that navigates and an insert mode that types.
 
-    import modal
+    import module_modal
 
-    vim = modal.Modal(allow=("up", "down"), commands=("dd", " f"))
-    event = vim.feed(key)                       # key comes from ui.Canvas.key()
+    vim = module_modal.Modal(allow=("up", "down"), commands=("dd", " f"))
+    event = vim.feed(key)                       # key comes from module_ui.Canvas.key()
 
     if event is None:                           # waiting for the rest of a command (" " of " f")
         ...
     elif event.kind == "move":                  # event.value: "up", "down", "left" or "right"; event.count: times (55k = 55)
     elif event.kind == "mode":                  # event.value: "normal" or "insert" (already switched)
     elif event.kind == "text":                  # insert mode, a printable character to type
-    elif event.kind == "command":               # event.value: the line typed after ":" ("q", "wq"); quit: in modal.QUIT
+    elif event.kind == "command":               # event.value: the line typed after ":" ("q", "wq"); quit: in module_modal.QUIT
     elif event.kind == "key":                   # anything else: "x", "enter", "esc", or a whole command ("dd", " f")
 
-Navigation is not defined here: it comes from `ui.NAV`, through `ui.Navigator`, so every program that
+Navigation is not defined here: it comes from `module_ui.NAV`, through `module_ui.Navigator`, so every program that
 uses this module moves with the same keys as the rest of the project.
 
 Normal mode: letters navigate (and are never typed). Digits before a move or command are a count:
@@ -45,7 +45,7 @@ class Modal:
         """
         mode:        starting mode.
         insert_keys: keys that enter insert mode from normal mode (the default avoids the navigation keys).
-        allow:       names of the moves this program has (None = every one in ui.NAV). A move that is
+        allow:       names of the moves this program has (None = every one in module_ui.NAV). A move that is
                      not allowed is not swallowed: it reaches the program as a plain "key" event.
         commands:    multi-key commands of the program ("dd", " f").
         tap_insert:  a key that enters insert mode if nothing follows it within `tap_wait` ms.
@@ -80,7 +80,7 @@ class Modal:
 
     @property
     def wait(self):
-        """Timeout (ms) to give ui.Canvas.key() right now: None means wait forever."""
+        """Timeout (ms) to give module_ui.Canvas.key() right now: None means wait forever."""
         waiting = self.mode == NORMAL and self.tap_insert and self.pending.startswith(self.tap_insert)
         return self.tap_wait if waiting else None
 
@@ -111,7 +111,7 @@ class Modal:
         self.digits = ""
 
     def timeout(self):
-        """Call when ui.Canvas.key(self.wait) returned None."""
+        """Call when module_ui.Canvas.key(self.wait) returned None."""
         tapped = self.tap_insert and self.pending == self.tap_insert
         self.pending = ""
         self.digits = ""

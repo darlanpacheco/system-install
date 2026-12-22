@@ -121,7 +121,7 @@ module_ui.draw_lines(c, y, x, h, w, module_ui.file_preview(path, limit=h))  # de
 5. **A program only holds what is its own:** the columns of `dexplorer`, the processes of `dtop`, the LSP of `deditor`,
    the emulator of `frontend`.
 6. **Looks live in `module_ui.py`, flags and paths in `module_cli.py`.** No `curses`, no `argparse`, no ANSI escapes, no color names,
-   no `BOLD`/`DIM` anywhere else: a program asks for a role. (`grep 'ui\.BOLD\|ui\.DIM\|ui\.RED' bin/*.py` must find nothing.)
+   no `BOLD`/`DIM` anywhere else: a program asks for a role. (`grep 'module_ui\.BOLD\|module_ui\.DIM\|module_ui\.RED' bin/*.py` must find nothing.)
 7. **No implicit behavior.** A program never guesses what to work on: `-i` is always explicit (`dexplorer -i .`).
 8. **Fix it at the source.** If a program looks wrong, the bug is in the shared piece, so the fix reaches all of them.
    (The resize bug of the pickers, the `$(dexplorer)` capture and the flicker were all fixed in `module_ui.py` once.)

@@ -1,5 +1,5 @@
 """Game controllers (evdev): finds the pads, reads their buttons and sticks and turns them into actions
-("up", "confirm", "page_down"...). `ui.Canvas.key()` uses it to turn them into keys, so every program that
+("up", "confirm", "page_down"...). `module_ui.Canvas.key()` uses it to turn them into keys, so every program that
 draws through `ui` answers to a controller. Needs read access to /dev/input (the `input` group)."""
 
 import fcntl
@@ -284,7 +284,7 @@ class Gamepads:
         return max(0.0, min(longest, min(deadlines) - now))
 
 
-KEYS = {  # action -> the key name `ui.Canvas.key()` returns for it
+KEYS = {  # action -> the key name `module_ui.Canvas.key()` returns for it
     "up": "up",
     "down": "down",
     "prev_tab": "left",

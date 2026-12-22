@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """Standard command line for every tool: same flags, same meaning, everywhere.
 
-    import cli
+    import module_cli
 
-    args = cli.parse("Convert a thing.", "input", "output", "dry-run", "verbose")
-    cli.info(f"reading {args.input}")
-    cli.die("nope")
-    cli.run(["ls", "-l"], dry_run=args.dry_run)
+    args = module_cli.parse("Convert a thing.", "input", "output", "dry-run", "verbose")
+    module_cli.info(f"reading {args.input}")
+    module_cli.die("nope")
+    module_cli.run(["ls", "-l"], dry_run=args.dry_run)
 
 A flag can be made required (`required=("input",)`): the program refuses to start without it, so nothing
 runs on an implicit default. To work on the current folder, say so: `-i .`
 
 Standard flags are picked by name; each one always has the same short and long form.
-Anything else is a custom flag added through `cli.Parser.add`, and it may not reuse
+Anything else is a custom flag added through `module_cli.Parser.add`, and it may not reuse
 a standard short flag.
 """
 

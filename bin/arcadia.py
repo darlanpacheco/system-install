@@ -520,7 +520,7 @@ def source_entry(node):
                  platform_color(node.label), node.info, None, None, kinds[node.kind])
 
 
-# Navigation comes from ui.NAV (through ui.Navigator); this table only has what is specific to the launcher.
+# Navigation comes from module_ui.NAV (through module_ui.Navigator); this table only has what is specific to the launcher.
 # left / right (j l, the d-pad) walk the tree: "prev_tab" / "next_tab" are the names module_input.py gives the d-pad.
 # "prev_sub" / "next_sub" (Tab, LB / RB) change the tab.
 NAV_ACTIONS = {"up": "up", "down": "down", "left": "prev_tab", "right": "next_tab"}

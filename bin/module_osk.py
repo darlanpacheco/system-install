@@ -3,7 +3,7 @@
 It is a widget, not a loop: the program feeds it actions and draws it, so controllers keep working in the
 program's own loop (a blocking prompt would not read them).
 
-    box = osk.Osk("search itch")
+    box = module_osk.Osk("search itch")
     done = box.handle("select")        # "select" presses the highlighted key; returns None, "submit" or "cancel"
     box.draw(c)                        # on top of whatever is drawn
     box.text                           # what was typed
