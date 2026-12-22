@@ -170,7 +170,7 @@ module_ui.run(main)                      # raw=True for editors, tty=True if std
 | `Canvas.put / fill / clear / refresh / size / cursor` | clipped drawing (never overflows the screen) |
 | `Canvas.key(timeout)` | normalized key: `"a"`, `"up"`, `"enter"`, `"esc"`, `"ctrl-r"`, ... from the keyboard **or a controller**; `None` on timeout |
 | `Canvas.box` | the window: shape and color are set once (`BORDER`, roles `window` / `window_title`); title, footer and right-hand text sit on the bottom border |
-| `Canvas.bar / gauge` | gradient bar / `RAM ████░░ 35% 5.5GiB` line |
+| `Canvas.bar / gauge` | the one progress bar (`▮▮▮---`, green / yellow / red by thirds) / `RAM ▮▮▮--- 35% 5.5GiB` line |
 | `Canvas.header` | three-zone status line (left, center, right) |
 | `Canvas.toast / status / suspend` | temporary message / last row / drop to the shell and come back |
 | `ListView` | list with a cursor: vertical (`draw`, `apply`, `handle`), or `horizontal=True` for tabs on one row |

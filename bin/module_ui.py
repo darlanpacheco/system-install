@@ -38,6 +38,9 @@ THEME = {
     # interface
     "window": RED,  # the border of every window (Canvas.box)
     "window_title": (TEXT, "bold"),  # the name of a window, on its bottom border
+    "bar_low": GREEN,  # the three thirds of a progress bar (Canvas.bar)
+    "bar_mid": YELLOW,
+    "bar_high": RED,
     "good": GREEN,
     "warn": TEXT,
     "bad": RED,
@@ -111,7 +114,8 @@ BOLD = curses.A_BOLD
 _WEIGHT = {"bold": BOLD}
 UNDERLINE = curses.A_UNDERLINE
 
-BAR_FULL, BAR_EMPTY = "█", "░"
+BAR_FULL, BAR_EMPTY = "▮", "-"  # every progress bar; the thirds are colored by BAR_ZONES
+BAR_ZONES = ("bar_low", "bar_mid", "bar_high")
 SPARK = " ▁▂▃▄▅▆▇█"
 BORDER = ("┌", "┐", "└", "┘", "─", "│")  # every window; rounded: ("╭", "╮", "╰", "╯", "─", "│")
 
@@ -336,17 +340,14 @@ class Canvas:
             self.put(bottom, x + w - 2 - len(tail), tail, style("window_text"))
         return x + w - 2 - len(tail) if tail else x + w - 1
 
-    def bar(self, y, x, width, pct):
+    def bar(self, y, x, width, pct, role=None):
+        """A progress bar. Each third has its color, filled or not; `role` paints the whole bar one way (muted)."""
         if width < 2:
             return
-        pct = max(0, min(100, pct))
-        filled = int(width * pct / 100 + 0.5)
+        filled = int(width * max(0, min(100, pct)) / 100 + 0.5)
         for i in range(width):
-            if i < filled:
-                frac = i / width
-                self.put(y, x + i, BAR_FULL, style(usage_color(frac * 100)))
-            else:
-                self.put(y, x + i, BAR_EMPTY, style("muted"))
+            zone = BAR_ZONES[i * len(BAR_ZONES) // width]
+            self.put(y, x + i, BAR_FULL if i < filled else BAR_EMPTY, style(role or zone))
 
     def gauge(self, y, x, w, label, pct, suffix="", label_w=4, pct_text=None):
         pt = pct_text if pct_text is not None else f"{pct:3.0f}%"

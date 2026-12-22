@@ -79,10 +79,7 @@ def paint(c, y, x, w, item, selected):
     attr = module_ui.highlight() if selected else 0
     c.put(y, x, module_ui.clip(f" {mark} {item.name}", name_w).ljust(name_w), attr)
     bar_w = w - name_w - 14
-    if item.muted:
-        c.put(y, x + name_w + 1, "░" * bar_w, module_ui.style("muted"))
-    else:
-        c.bar(y, x + name_w + 1, bar_w, level * 100 / TOP)
+    c.bar(y, x + name_w + 1, bar_w, level * 100 / TOP, role="muted" if item.muted else None)
     c.put(y, x + name_w + bar_w + 2, f"{level:3}%", module_ui.style("muted" if item.muted else "bold"))
     if item.muted:
         c.put(y, x + name_w + bar_w + 7, "muted", module_ui.style("alert"))
