@@ -14,7 +14,7 @@ import os
 import sys
 from pathlib import Path
 
-import cli
+import module_cli
 
 HOME = Path.home()
 SEARCH = HOME / "Downloads"
@@ -22,13 +22,13 @@ WINE_PREFIX = HOME / ".sandbox" / "wine"
 
 
 def find_target(name):
-    path = cli.path(name)
+    path = module_cli.path(name)
     if path.exists():
         return path.resolve()
     matches = sorted(p for p in SEARCH.iterdir() if name.lower() in p.name.lower() and p.is_dir())
     if len(matches) == 1:
         return matches[0]
-    cli.die(("Several matches: " + ", ".join(p.name for p in matches)) if matches else f"Nothing found for '{name}'.")
+    module_cli.die(("Several matches: " + ", ".join(p.name for p in matches)) if matches else f"Nothing found for '{name}'.")
 
 
 def find_launcher(path):
@@ -45,7 +45,7 @@ def find_launcher(path):
     for p in top:
         if p.suffix.lower() == ".exe":
             return path, wrap(p)
-    cli.die(f"No launcher found in {path}.")
+    module_cli.die(f"No launcher found in {path}.")
 
 
 def wrap(p):
@@ -53,7 +53,7 @@ def wrap(p):
 
 
 def main():
-    parser = cli.Parser(
+    parser = module_cli.Parser(
         "Run a game in a firejail sandbox.", "input", "dry-run", "verbose", required=("input",)
     )
     parser.add("--net", action="store_true", help="allow network")
@@ -61,10 +61,10 @@ def main():
     parser.add("--keep", action="append", default=[], metavar="PATH", help="extra path to keep visible (saves)")
     parser.add("args", nargs="*", help="arguments for the game (after --)")
     opts = parser.parse()
-    cli.need("firejail")
+    module_cli.need("firejail")
 
     game_dir, command = find_launcher(find_target(opts.input))
-    keep = [HOME / ".renpy"] + [cli.path(k) for k in opts.keep]
+    keep = [HOME / ".renpy"] + [module_cli.path(k) for k in opts.keep]
     cmd = ["firejail", "--noprofile", "--noroot", "--nonewprivs", "--caps.drop=all", "--seccomp", "--nogroups", "--private-tmp", "--nodbus", f"--whitelist={game_dir}"]
     if not opts.net:
         cmd.append("--net=none")
@@ -79,8 +79,8 @@ def main():
         cmd.append(f"--whitelist={k}")
     cmd += command + opts.args
 
-    sys.exit(cli.run(cmd, opts.dry_run, cwd=game_dir))
+    sys.exit(module_cli.run(cmd, opts.dry_run, cwd=game_dir))
 
 
 if __name__ == "__main__":
-    cli.entry(main)
+    module_cli.entry(main)

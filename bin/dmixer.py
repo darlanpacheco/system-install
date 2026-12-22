@@ -8,9 +8,9 @@
 import json
 from collections import namedtuple
 
-import cli
-import modal
-import ui
+import module_cli
+import module_modal
+import module_ui
 
 STEP, BIG_STEP, TOP = 1, 10, 150  # percent per key press (plain, with Shift), and the loudest a volume goes
 BIG = {"J": -BIG_STEP, "L": BIG_STEP}
@@ -28,7 +28,7 @@ Item = namedtuple("Item", "kind key name volumes muted default")
 
 def pactl(*args):
     """The output of pactl, in English and with decimal points whatever the system language is."""
-    code, out = cli.capture(["env", "LC_ALL=C.UTF-8", "pactl", *args], timeout=3)
+    code, out = module_cli.capture(["env", "LC_ALL=C.UTF-8", "pactl", *args], timeout=3)
     return out if code == 0 else None
 
 
@@ -76,23 +76,23 @@ def paint(c, y, x, w, item, selected):
     level = round(sum(item.volumes) / len(item.volumes)) if item.volumes else 0
     name_w = max(w * 45 // 100, 12)
     mark = "●" if item.default else " "
-    attr = ui.highlight() if selected else 0
-    c.put(y, x, ui.clip(f" {mark} {item.name}", name_w).ljust(name_w), attr)
+    attr = module_ui.highlight() if selected else 0
+    c.put(y, x, module_ui.clip(f" {mark} {item.name}", name_w).ljust(name_w), attr)
     bar_w = w - name_w - 14
     if item.muted:
-        c.put(y, x + name_w + 1, "░" * bar_w, ui.style("muted"))
+        c.put(y, x + name_w + 1, "░" * bar_w, module_ui.style("muted"))
     else:
         c.bar(y, x + name_w + 1, bar_w, level * 100 / TOP)
-    c.put(y, x + name_w + bar_w + 2, f"{level:3}%", ui.style("muted" if item.muted else "bold"))
+    c.put(y, x + name_w + bar_w + 2, f"{level:3}%", module_ui.style("muted" if item.muted else "bold"))
     if item.muted:
-        c.put(y, x + name_w + bar_w + 7, "muted", ui.style("alert"))
+        c.put(y, x + name_w + bar_w + 7, "muted", module_ui.style("alert"))
 
 
 def main(c):
-    vim = modal.Modal(insert_keys=())  # no text entry here: normal mode only
-    tabs = ui.ListView(horizontal=True)
+    vim = module_modal.Modal(insert_keys=())  # no text entry here: normal mode only
+    tabs = module_ui.ListView(horizontal=True)
     cursors = [0 for _ in TABS]
-    views = [(ui.ListView(), ui.ListView()) for _ in TABS]
+    views = [(module_ui.ListView(), module_ui.ListView()) for _ in TABS]
     while True:
         tab = tabs.cursor
         _, device_names, program_names = TABS[tab]
@@ -130,12 +130,12 @@ def main(c):
         item = items[cursor] if items else None
         if event.kind == "move":
             if event.value in ("up", "down"):
-                cursors[tab] = max(0, min(cursor + ui.Navigator.step(event.value) * event.count, len(items) - 1))
+                cursors[tab] = max(0, min(cursor + module_ui.Navigator.step(event.value) * event.count, len(items) - 1))
             elif item:
                 sign = 1 if event.value == "right" else -1
                 change_volume(item, sign * (event.count if typed else STEP))
         elif event.kind == "command":
-            if event.value in modal.QUIT:
+            if event.value in module_modal.QUIT:
                 return
         elif event.value in BIG and item:
             change_volume(item, BIG[event.value])
@@ -146,6 +146,6 @@ def main(c):
 
 
 if __name__ == "__main__":
-    cli.parse("Volume mixer: output devices and microphones, and each program playing or recording.")
-    cli.need("pactl")
-    ui.run(main)
+    module_cli.parse("Volume mixer: output devices and microphones, and each program playing or recording.")
+    module_cli.need("pactl")
+    module_ui.run(main)

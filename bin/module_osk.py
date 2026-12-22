@@ -11,7 +11,7 @@ program's own loop (a blocking prompt would not read them).
 Actions: up down left right select backspace space submit cancel, or one printable character to type it.
 """
 
-import ui
+import module_ui
 
 ROWS = ["1234567890", "qwertyuiop", "asdfghjkl'", "zxcvbnm.-_"]
 COMMANDS = [("space", "space"), ("⌫", "backspace"), ("clear", "clear"), ("cancel", "cancel"), ("OK", "submit")]
@@ -69,16 +69,16 @@ class Osk:
         y, x = max(0, (H - h) // 2), max(0, (W - w) // 2)
         c.fill(y, x, h, w)
         c.box(y, x, 3, w, self.label)
-        c.put(y + 1, x + 2, ui.clip("> " + self.text + "▏", w - 4).ljust(w - 4), ui.style("bold", bold=True))
+        c.put(y + 1, x + 2, module_ui.clip("> " + self.text + "▏", w - 4).ljust(w - 4), module_ui.style("bold", bold=True))
         c.box(y + 3, x, h - 3, w, "", footer=HINT)
         for r, keys in enumerate(ROWS):
             cx = x + (w - len(keys) * 3) // 2
             for i, ch in enumerate(keys):
                 on = (r, i) == (self.row, self.col)
-                c.put(y + 4 + r, cx + i * 3, f" {ch} ", ui.highlight() if on else 0)
+                c.put(y + 4 + r, cx + i * 3, f" {ch} ", module_ui.highlight() if on else 0)
         labels = [f" {name} " for name, _ in COMMANDS]
         cx = x + max(1, (w - sum(len(t) for t in labels) - len(labels) + 1) // 2)
         for i, label in enumerate(labels):
             on = (len(ROWS), i) == (self.row, self.col)
-            c.put(y + 4 + len(ROWS), cx, label, ui.highlight() if on else ui.style("dim"))
+            c.put(y + 4 + len(ROWS), cx, label, module_ui.highlight() if on else module_ui.style("dim"))
             cx += len(label) + 1

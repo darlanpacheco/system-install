@@ -6,7 +6,7 @@ import shutil
 import threading
 import time
 
-import cli
+import module_cli
 
 TICKS = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
@@ -179,7 +179,7 @@ class Gpu:
     def poll(self):
         query = "name,utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw"
         while True:
-            out = cli.capture(["nvidia-smi", f"--query-gpu={query}", "--format=csv,noheader,nounits"], timeout=5)[1]
+            out = module_cli.capture(["nvidia-smi", f"--query-gpu={query}", "--format=csv,noheader,nounits"], timeout=5)[1]
             try:
                 p = [x.strip() for x in out.strip().splitlines()[0].split(",")]
                 self.data = {

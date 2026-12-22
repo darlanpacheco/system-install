@@ -3,9 +3,9 @@
 import os
 import subprocess
 
-import cli
-import files
-import ui
+import module_cli
+import module_files
+import module_ui
 
 APP_DIRS = [
     "/usr/share/applications",
@@ -40,7 +40,7 @@ def list_applications():
     for directory in APP_DIRS:
         if not os.path.exists(directory):
             continue
-        for entry in files.in_folder(directory, {".desktop"}):
+        for entry in module_files.in_folder(directory, {".desktop"}):
             app = parse_desktop_file(str(entry))
             if app and app["exec"] not in seen:
                 apps.append(app)
@@ -50,7 +50,7 @@ def list_applications():
 
 def main(c):
     entries = [(a["name"], a["exec"], f"{a['name']} {a['exec']}") for a in list_applications()]
-    cmd = ui.pick(c, "apps", entries, full=True, fuzzy_match=False)
+    cmd = module_ui.pick(c, "apps", entries, full=True, fuzzy_match=False)
     if cmd:
         subprocess.Popen(
             cmd.split(),
@@ -61,5 +61,5 @@ def main(c):
 
 
 if __name__ == "__main__":
-    cli.parse("App launcher.")
-    ui.run(main, tty=True)
+    module_cli.parse("App launcher.")
+    module_ui.run(main, tty=True)

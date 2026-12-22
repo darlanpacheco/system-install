@@ -8,7 +8,7 @@ import os
 import shutil
 import sys
 
-import cli
+import module_cli
 
 ACTIONS = ["install", "uninstall", "search", "list", "upgrade", "update"]
 NEEDS_ROOT = ("install", "uninstall", "upgrade", "update")
@@ -62,7 +62,7 @@ def installed(manager, action):
 
 
 def main():
-    parser = cli.Parser("Universal package manager wrapper.", "dry-run", "verbose")
+    parser = module_cli.Parser("Universal package manager wrapper.", "dry-run", "verbose")
     parser.add("manager", choices=[*PACKAGES, "all"])
     parser.add("action", choices=ACTIONS)
     parser.add("packages", nargs="*")
@@ -75,20 +75,20 @@ def main():
 
     if args.manager != "all":
         if not installed(args.manager, args.action):
-            cli.die(f"'{PACKAGES[args.manager][args.action][0]}' is not installed")
-        sys.exit(cli.run(build(args.manager, args), args.dry_run))
+            module_cli.die(f"'{PACKAGES[args.manager][args.action][0]}' is not installed")
+        sys.exit(module_cli.run(build(args.manager, args), args.dry_run))
 
     failed = []
     for manager in PACKAGES:
         if not installed(manager, args.action):
-            cli.info(f"== {manager}: not installed, skipping")
+            module_cli.info(f"== {manager}: not installed, skipping")
             continue
-        cli.info(f"== {manager} {args.action}")
-        if cli.run(build(manager, args), args.dry_run) != 0:
+        module_cli.info(f"== {manager} {args.action}")
+        if module_cli.run(build(manager, args), args.dry_run) != 0:
             failed.append(manager)
     if failed:
-        cli.die(f"failed: {', '.join(failed)}")
+        module_cli.die(f"failed: {', '.join(failed)}")
 
 
 if __name__ == "__main__":
-    cli.entry(main)
+    module_cli.entry(main)

@@ -6,10 +6,10 @@ import pwd
 import signal
 import time
 
-import cli
-import modal
-import system
-import ui
+import module_cli
+import module_modal
+import module_system
+import module_ui
 
 INTERVAL = 1.0
 HISTORY = 60
@@ -21,7 +21,7 @@ class Procs:
         self.cmd = {}
         self.users = {}
         self.prev_time = time.time()
-        self.total_mem = system.meminfo().get("MemTotal", 1)
+        self.total_mem = module_system.meminfo().get("MemTotal", 1)
 
     def user(self, uid):
         if uid not in self.users:
@@ -36,9 +36,9 @@ class Procs:
         dt = max(now - self.prev_time, 0.001)
         self.prev_time = now
         procs, current = [], {}
-        for entry in map(str, system.pids()):
+        for entry in map(str, module_system.pids()):
             pid = int(entry)
-            info = system.process(pid)
+            info = module_system.process(pid)
             try:
                 uid = os.stat(f"/proc/{pid}").st_uid
             except OSError:
@@ -50,9 +50,9 @@ class Procs:
             current[key] = ticks
             cpu = 0.0
             if key in self.prev:
-                cpu = (ticks - self.prev[key]) / system.TICKS / dt * 100
+                cpu = (ticks - self.prev[key]) / module_system.TICKS / dt * 100
             if key not in self.cmd:
-                raw = system.read(f"/proc/{pid}/cmdline").replace("\0", " ").strip()
+                raw = module_system.read(f"/proc/{pid}/cmdline").replace("\0", " ").strip()
                 self.cmd[key] = raw or f"[{name}]"
             procs.append(
                 {
@@ -74,29 +74,29 @@ class Top:
     def __init__(self, c):
         self.c = c
         self.procs_src = Procs()
-        self.gpu = system.Gpu()
-        self.model = system.cpu_model()
-        self.cpu_temp_path = system.find_hwmon("k10temp", "coretemp", "zenpower")
-        self.nvme_temp_path = system.find_hwmon("nvme")
-        self.disks = system.disk_list()
-        self.last_cpu = system.cpu_times()
+        self.gpu = module_system.Gpu()
+        self.model = module_system.cpu_model()
+        self.cpu_temp_path = module_system.find_hwmon("k10temp", "coretemp", "zenpower")
+        self.nvme_temp_path = module_system.find_hwmon("nvme")
+        self.disks = module_system.disk_list()
+        self.last_cpu = module_system.cpu_times()
         self.cpu_pct = []
         self.freq = None
         self.cpu_temp = None
-        self.mem = system.meminfo()
-        self.last_io = system.disk_io()
+        self.mem = module_system.meminfo()
+        self.last_io = module_system.disk_io()
         self.io_rate = {}
         self.disk_temp = None
-        net = system.net_dev()
-        self.iface = system.default_iface(net)
+        net = module_system.net_dev()
+        self.iface = module_system.default_iface(net)
         self.last_net = net
         self.down = [0] * HISTORY
         self.up = [0] * HISTORY
         self.net_total = (0, 0)
         self.procs = []
         self.last_t = time.time()
-        self.view = ui.ListView()
-        self.vim = modal.Modal(insert_keys=("/",), allow=("up", "down"))  # insert mode = typing the filter
+        self.view = module_ui.ListView()
+        self.vim = module_modal.Modal(insert_keys=("/",), allow=("up", "down"))  # insert mode = typing the filter
         self.selected = None
         self.sort = "cpu"
         self.filter = ""
@@ -108,20 +108,20 @@ class Top:
         dt = max(now - self.last_t, 0.001)
         self.last_t = now
 
-        cur = system.cpu_times()
+        cur = module_system.cpu_times()
         self.cpu_pct = []
         for (_, t1, i1), (_, t0, i0) in zip(cur, self.last_cpu):
             self.cpu_pct.append(100 * (1 - (i1 - i0) / max(t1 - t0, 1)))
         self.last_cpu = cur
-        self.freq = system.cpu_freq()
-        self.cpu_temp = system.read_temp(self.cpu_temp_path)
-        self.disk_temp = system.read_temp(self.nvme_temp_path)
-        self.mem = system.meminfo()
-        self.load = tuple(float(x) for x in system.read("/proc/loadavg").split()[:3])
-        self.uptime = float(system.read("/proc/uptime").split()[0])
+        self.freq = module_system.cpu_freq()
+        self.cpu_temp = module_system.read_temp(self.cpu_temp_path)
+        self.disk_temp = module_system.read_temp(self.nvme_temp_path)
+        self.mem = module_system.meminfo()
+        self.load = tuple(float(x) for x in module_system.read("/proc/loadavg").split()[:3])
+        self.uptime = float(module_system.read("/proc/uptime").split()[0])
 
-        io = system.disk_io()
-        self.disks = system.disk_list()
+        io = module_system.disk_io()
+        self.disks = module_system.disk_list()
         for dev, _ in self.disks:
             if dev in io and dev in self.last_io:
                 r = (io[dev][0] - self.last_io[dev][0]) / dt
@@ -129,7 +129,7 @@ class Top:
                 self.io_rate[dev] = (r, w)
         self.last_io = io
 
-        net = system.net_dev()
+        net = module_system.net_dev()
         if self.iface in net and self.iface in self.last_net:
             d = (net[self.iface][0] - self.last_net[self.iface][0]) / dt
             u = (net[self.iface][1] - self.last_net[self.iface][1]) / dt
@@ -149,7 +149,7 @@ class Top:
 
     @property
     def filtering(self):
-        return self.vim.mode == modal.INSERT
+        return self.vim.mode == module_modal.INSERT
 
     def move(self, delta, procs):
         if not procs:
@@ -164,7 +164,7 @@ class Top:
             return
         label = "Terminate" if sig == signal.SIGTERM else "Kill"
         self.draw()
-        if not ui.confirm(self.c, f"{label} {p['name']} ({p['pid']})?"):
+        if not module_ui.confirm(self.c, f"{label} {p['name']} ({p['pid']})?"):
             self.c.toast("Cancelled")
             return
         try:
@@ -180,11 +180,11 @@ class Top:
         n = len(self.cpu_pct) - 1
         c.box(y, x, h, w, "cpu", f"{self.freq:.1f} GHz" if self.freq else "")
         total = self.cpu_pct[0] if self.cpu_pct else 0
-        c.put(y + 1, x + 2, self.model[: w - 6], ui.style("bold"))
+        c.put(y + 1, x + 2, self.model[: w - 6], module_ui.style("bold"))
         temp = f"{self.cpu_temp:.0f}°C" if self.cpu_temp is not None else ""
         c.gauge(y + 2, x + 2, w - 4, "CPU", total, temp, label_w=4)
         if temp:
-            c.put(y + 2, x + w - 2 - len(temp), temp, ui.style(ui.temp_color(self.cpu_temp)))
+            c.put(y + 2, x + w - 2 - len(temp), temp, module_ui.style(module_ui.temp_color(self.cpu_temp)))
         col_w = (w - 4) // 2
         rows = (n + 1) // 2
         for i in range(n):
@@ -194,34 +194,34 @@ class Top:
             c.gauge(cy, x + 2 + (i // rows) * col_w, col_w - 1, f"C{i}", self.cpu_pct[i + 1], label_w=4)
         up = int(self.uptime)
         text = f"Load avg: {self.load[0]:.2f} {self.load[1]:.2f} {self.load[2]:.2f}   up {up // 3600:02d}:{up // 60 % 60:02d}:{up % 60:02d}"
-        c.put(y + h - 2, x + 2, text, ui.style("caption"))
+        c.put(y + h - 2, x + 2, text, module_ui.style("caption"))
 
     def panel_gpu(self, y, x, h, w):
         c, g = self.c, self.gpu.data
         name = g["name"].replace("NVIDIA GeForce ", "")[: w - 12] if g else ""
         c.box(y, x, h, w, "gpu", name)
         if not g:
-            c.put(y + 1, x + 2, "nvidia-smi not responding", ui.style("muted"))
+            c.put(y + 1, x + 2, "nvidia-smi not responding", module_ui.style("muted"))
             return
         temp = f"{g['temp']:.0f}°C"
         c.gauge(y + 1, x + 2, w - 4, "GPU", g["util"], temp)
-        c.put(y + 1, x + w - 2 - len(temp), temp, ui.style(ui.temp_color(g["temp"])))
+        c.put(y + 1, x + w - 2 - len(temp), temp, module_ui.style(module_ui.temp_color(g["temp"])))
         mp = g["mem_used"] / g["mem_total"] * 100
-        c.gauge(y + 2, x + 2, w - 4, "VRM", mp, f"{ui.human(g['mem_used'])}/{ui.human(g['mem_total'])}")
+        c.gauge(y + 2, x + 2, w - 4, "VRM", mp, f"{module_ui.human(g['mem_used'])}/{module_ui.human(g['mem_total'])}")
         if g["power"] is not None and h > 4:
-            c.put(y + 3, x + 2, f"Power: {g['power']:.0f} W", ui.style("caption"))
+            c.put(y + 3, x + 2, f"Power: {g['power']:.0f} W", module_ui.style("caption"))
 
     def panel_mem(self, y, x, h, w):
         c, m = self.c, self.mem
-        c.box(y, x, h, w, "memory", ui.human(m["MemTotal"]))
+        c.box(y, x, h, w, "memory", module_ui.human(m["MemTotal"]))
         used = m["MemTotal"] - m["MemAvailable"]
-        c.gauge(y + 1, x + 2, w - 4, "RAM", used / m["MemTotal"] * 100, ui.human(used))
+        c.gauge(y + 1, x + 2, w - 4, "RAM", used / m["MemTotal"] * 100, module_ui.human(used))
         if h > 4:
-            text = f"Avail {ui.human(m['MemAvailable'])}  Cached {ui.human(m['Cached'])}  Free {ui.human(m['MemFree'])}"
-            c.put(y + 2, x + 2, text, ui.style("caption"))
+            text = f"Avail {module_ui.human(m['MemAvailable'])}  Cached {module_ui.human(m['Cached'])}  Free {module_ui.human(m['MemFree'])}"
+            c.put(y + 2, x + 2, text, module_ui.style("caption"))
         st, sf = m.get("SwapTotal", 0), m.get("SwapFree", 0)
         if st:
-            c.gauge(y + h - 2, x + 2, w - 4, "SWP", (st - sf) / st * 100, ui.human(st - sf))
+            c.gauge(y + h - 2, x + 2, w - 4, "SWP", (st - sf) / st * 100, module_ui.human(st - sf))
 
     def panel_disks(self, y, x, h, w):
         c = self.c
@@ -237,11 +237,11 @@ class Top:
                 continue
             total = st.f_blocks * st.f_frsize
             used = total - st.f_bfree * st.f_frsize
-            c.gauge(row, x + 2, w - 4, ui.clip(mnt, 12), used / total * 100 if total else 0, f"{ui.human(used)}/{ui.human(total)}", label_w=14)
+            c.gauge(row, x + 2, w - 4, module_ui.clip(mnt, 12), used / total * 100 if total else 0, f"{module_ui.human(used)}/{module_ui.human(total)}", label_w=14)
             row += 1
         r = sum(v[0] for v in self.io_rate.values())
         wr = sum(v[1] for v in self.io_rate.values())
-        c.put(y + h - 2, x + 2, f"I/O  ▼ {ui.human(r, True):<11} ▲ {ui.human(wr, True)}", ui.style("caption"))
+        c.put(y + h - 2, x + 2, f"I/O  ▼ {module_ui.human(r, True):<11} ▲ {module_ui.human(wr, True)}", module_ui.style("caption"))
 
     def panel_net(self, y, x, h, w):
         c = self.c
@@ -251,12 +251,12 @@ class Top:
         for i, (arrow, data, pair) in enumerate((("▼", self.down, "down"), ("▲", self.up, "up"))):
             if i + 1 >= h - 1:
                 break
-            c.put(y + 1 + i, x + 2, arrow, ui.style(pair, bold=True))
-            c.put(y + 1 + i, x + 4, f"{ui.human(data[-1], True):>10}", ui.style("bold"))
-            c.put(y + 1 + i, x + 15, ui.spark(data, width, top), ui.style(pair))
+            c.put(y + 1 + i, x + 2, arrow, module_ui.style(pair, bold=True))
+            c.put(y + 1 + i, x + 4, f"{module_ui.human(data[-1], True):>10}", module_ui.style("bold"))
+            c.put(y + 1 + i, x + 15, module_ui.spark(data, width, top), module_ui.style(pair))
         if h > 4:
             rx, tx = self.net_total
-            c.put(y + 3, x + 2, f"Total ▼ {ui.human(rx)}  ▲ {ui.human(tx)}", ui.style("caption"))
+            c.put(y + 3, x + 2, f"Total ▼ {module_ui.human(rx)}  ▲ {module_ui.human(tx)}", module_ui.style("caption"))
 
     def panel_procs(self, y, x, h, w):
         c = self.c
@@ -269,12 +269,12 @@ class Top:
         self.vim.draw(c, y + h - 1, start)
         if self.filter or self.filtering:
             label = f"filter: {self.filter}" + ("_" if self.filtering else "")
-            c.put(y, x + 10, label, ui.style("alert"))
+            c.put(y, x + 10, label, module_ui.style("alert"))
 
         fixed = 7 + 1 + 16 + 1 + 4 + 1 + 8 + 1 + 7 + 1 + 6
         cmd_w = max(w - 4 - fixed - 1, 0)
         head = f"{'Pid':>7} {'Program':<16} {'Command':<{cmd_w}} {'Thr':>4} {'User':<8} {'Mem':>7} {'Cpu%':>6}"
-        c.put(y + 1, x + 2, head[: w - 4], ui.style("bold"))
+        c.put(y + 1, x + 2, head[: w - 4], module_ui.style("bold"))
 
         if self.selected is not None and any(p["pid"] == self.selected for p in procs):
             self.view.cursor = next(i for i, p in enumerate(procs) if p["pid"] == self.selected)
@@ -285,13 +285,13 @@ class Top:
         def paint(c, yy, xx, ww, p, selected):
             line = (
                 f"{p['pid']:>7} {p['name'][:16]:<16} {p['cmd'][:cmd_w]:<{cmd_w}} "
-                f"{p['threads']:>4} {p['user'][:8]:<8} {ui.human(p['mem']):>7} {p['cpu']:>6.1f}"
+                f"{p['threads']:>4} {p['user'][:8]:<8} {module_ui.human(p['mem']):>7} {p['cpu']:>6.1f}"
             )
             if selected:
-                c.put(yy, xx, line[:ww].ljust(ww), ui.highlight())
+                c.put(yy, xx, line[:ww].ljust(ww), module_ui.highlight())
             else:
                 c.put(yy, xx, line[:ww])
-                c.put(yy, xx + ww - 6, f"{p['cpu']:>6.1f}", ui.style(ui.usage_color(min(p["cpu"], 100))))
+                c.put(yy, xx + ww - 6, f"{p['cpu']:>6.1f}", module_ui.style(module_ui.usage_color(min(p["cpu"], 100))))
 
         self.view.draw(c, y + 2, x + 2, h - 3, w - 4, procs, paint)
 
@@ -355,21 +355,21 @@ class Top:
                 continue
             procs = self.visible()
             if event.kind == "mode":
-                if event.value == modal.NORMAL:
+                if event.value == module_modal.NORMAL:
                     self.filter = ""  # Esc cancels the filter
                 continue
             if event.kind == "command":
-                if event.value in modal.QUIT:
+                if event.value in module_modal.QUIT:
                     return
                 continue
             if event.kind == "move":
-                self.move(ui.Navigator.step(event.value) * event.count, procs)
+                self.move(module_ui.Navigator.step(event.value) * event.count, procs)
                 continue
             if self.filtering:
                 if event.value == "enter":
-                    self.vim.set_mode(modal.NORMAL)
+                    self.vim.set_mode(module_modal.NORMAL)
                 else:
-                    field = ui.Input(self.filter)
+                    field = module_ui.Input(self.filter)
                     field.handle(event.value)
                     self.filter = field.text
                 continue
@@ -387,5 +387,5 @@ class Top:
 
 
 if __name__ == "__main__":
-    cli.parse("System monitor: cpu, gpu, memory, disks, network and processes.")
-    ui.run(lambda c: Top(c).run())
+    module_cli.parse("System monitor: cpu, gpu, memory, disks, network and processes.")
+    module_ui.run(lambda c: Top(c).run())

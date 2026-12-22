@@ -10,8 +10,8 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-import files
-import system
+import module_files
+import module_system
 
 UID = os.getuid()
 HOME_TRASH = Path(os.environ.get("XDG_DATA_HOME", "~/.local/share")).expanduser() / "Trash"
@@ -58,7 +58,7 @@ def trash_for(path):
 def all_trashes():
     """(trash, top) of the home disk and of every mounted disk that has a trash of this user."""
     found = [(HOME_TRASH, None)]
-    for mount in system.mount_points():
+    for mount in module_system.mount_points():
         trash = Path(mount) / f".Trash-{UID}"
         if trash.is_dir():
             found.append((trash, Path(mount)))
@@ -78,7 +78,7 @@ def items():
                 original = top / original
             item = Item(trash, top, info.name[: -len(".trashinfo")], original, fields.get("DeletionDate", ""), 0)
             if os.path.lexists(item.stored):
-                item.size = files.tree_size(item.stored)
+                item.size = module_files.tree_size(item.stored)
                 found.append(item)
     return sorted(found, key=lambda i: i.date)
 

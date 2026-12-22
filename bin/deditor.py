@@ -13,15 +13,15 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
-import cli
-import files
-import git
-import modal
-import ui
+import module_cli
+import module_files
+import module_git
+import module_modal
+import module_ui
 
 TABSTOP = 8
 SCROLLOFF = 8
-CONFIG_DIR = cli.config_dir("deditor")
+CONFIG_DIR = module_cli.config_dir("deditor")
 SEVERITY_RANK = {"error": 0, "warning": 1, "info": 2, "hint": 3}
 COMMANDS = ("dd", "yy", " e", " tg", " tf", " q", " gr", " gh", " h", " df", " dg")  # multi-key commands of normal mode
 
@@ -145,7 +145,7 @@ class Client:
                         "definition": {"linkSupport": True},
                         "semanticTokens": {
                             "requests": {"full": True},
-                            "tokenTypes": list(ui.LSP_TOKENS),
+                            "tokenTypes": list(module_ui.LSP_TOKENS),
                             "tokenModifiers": ["declaration", "readonly", "deprecated"],
                             "formats": ["relative"],
                         },
@@ -400,7 +400,7 @@ class Lsp:
             return []
         spans = []
         for start, end, kind in doc.tokens.get(y, []):
-            pair = ui.lsp_role(kind)
+            pair = module_ui.lsp_role(kind)
             if pair:
                 spans.append((from_utf16(lines[y], start), from_utf16(lines[y], end), pair))
         return spans
@@ -478,19 +478,19 @@ def load_config(explicit=None):
     candidates = [Path(explicit).expanduser()] if explicit else [CONFIG_DIR / "config.json", Path(__file__).resolve().with_name("deditor.json")]
     path = next((p for p in candidates if p.is_file()), None)
     if explicit and path is None:
-        cli.die(f"config file not found: {explicit}")
+        module_cli.die(f"config file not found: {explicit}")
     config = {"filetypes": {}, "formatters": {}, "lsps": {}}
     if path is None:
         return config
     try:
-        data = cli.read_json(path)
+        data = module_cli.read_json(path)
         for key, kind in (("filetypes", str), ("formatters", str), ("lsps", list)):
             table = data.get(key, {})
             if not isinstance(table, dict) or not all(isinstance(v, kind) for v in table.values()):
                 raise ValueError(f"'{key}' must map names to {'a list of arguments' if kind is list else 'a string'}")
             config[key] = table
     except (OSError, ValueError, AttributeError) as error:
-        cli.die(f"invalid config {path}: {error}")
+        module_cli.die(f"invalid config {path}: {error}")
     return config
 
 
@@ -501,11 +501,11 @@ def filetype(table, path):
 
 
 def clip_set(text):
-    cli.send(["wl-copy"], text)
+    module_cli.send(["wl-copy"], text)
 
 
 def clip_get():
-    code, out = cli.capture(["wl-paste", "--no-newline"])
+    code, out = module_cli.capture(["wl-paste", "--no-newline"])
     return out if code == 0 else None
 
 
@@ -519,7 +519,7 @@ def disp_col(line, cx):
 
 def list_files():
     """Every file under the current folder, hidden ones too; files.IGNORE (.git, node_modules...) stays out."""
-    return sorted(str(p) for p in files.walk(".", True, files.IGNORE, limit=50000))
+    return sorted(str(p) for p in module_files.walk(".", True, module_files.IGNORE, limit=50000))
 
 
 class Buffer:
@@ -549,7 +549,7 @@ class Buffer:
         self.sign_lines = None
         if not self.path or not os.path.isfile(self.path):
             return
-        self.base = git.committed(self.path)
+        self.base = module_git.committed(self.path)
 
     def update_signs(self):
         if self.base is None or self.sign_lines == self.lines:
@@ -584,7 +584,7 @@ class Buffer:
         fmt = formatters.get(filetype(filetypes, self.path))
         if fmt:
             cmd = shlex.split(fmt.replace("%:p", os.path.abspath(self.path)))
-            code, out = cli.capture(cmd, "\n".join(self.lines) + "\n")
+            code, out = module_cli.capture(cmd, "\n".join(self.lines) + "\n")
             if code == 0 and out:
                 self.lines = out.splitlines() or [""]
                 self.clamp()
@@ -600,10 +600,10 @@ class Editor:
         self.c = c
         self.formatters = config["formatters"]
         self.filetypes = config["filetypes"]
-        self.lsp = Lsp(git.root() or os.getcwd(), config["lsps"], self.filetypes)
+        self.lsp = Lsp(module_git.root() or os.getcwd(), config["lsps"], self.filetypes)
         self.buffers = []
         self.cur = 0
-        self.vim = modal.Modal(insert_keys=(), commands=COMMANDS, tap_insert=" ", lines=":/?")  # tap Space = insert
+        self.vim = module_modal.Modal(insert_keys=(), commands=COMMANDS, tap_insert=" ", lines=":/?")  # tap Space = insert
         self.msg = ""
         self.search, self.direction, self.hlsearch = "", 1, False
         self.running = True
@@ -668,9 +668,9 @@ class Editor:
         while row < height and i < len(b.lines):
             text = disp(b.lines[i])
             spans = self.token_spans(b, i)
-            matches = ui.shift(b.lines[i], [(m.start(), m.end(), None) for m in self.matches(b.lines[i])])
+            matches = module_ui.shift(b.lines[i], [(m.start(), m.end(), None) for m in self.matches(b.lines[i])])
             chunks = [text[k : k + width] for k in range(0, max(len(text), 1), width)]
-            attr = ui.style("cursorline") if i == b.cy else 0
+            attr = module_ui.style("cursorline") if i == b.cy else 0
             for n, chunk in enumerate(chunks):
                 if row >= height:
                     break
@@ -678,22 +678,22 @@ class Editor:
                     c.put(row, 0, " " * cols, attr)
                 if n == 0 and i in b.signs:
                     ch, cp = b.signs[i]
-                    c.put(row, 0, ch, ui.style(cp))
+                    c.put(row, 0, ch, module_ui.style(cp))
                 c.put(row, gutter, chunk, attr)
                 for a, z, pair in spans:
                     a, z = max(a, n * width), min(z, n * width + len(chunk))
                     if a < z:
-                        c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], ui.style(pair, online=i == b.cy))
+                        c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], module_ui.style(pair, online=i == b.cy))
                 for a, z, _ in matches:
                     a, z = max(a, n * width), min(z, n * width + len(chunk))
                     if a < z:
-                        c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], ui.found())
+                        c.put(row, gutter + a - n * width, chunk[a - n * width : z - n * width], module_ui.found())
                 if n == len(chunks) - 1 and i in diags:
                     d = diags[i]
                     free = cols - gutter - len(chunk) - 3
                     if free >= 8:
-                        message = ui.clip(d.message.splitlines()[0], free)
-                        c.put(row, gutter + len(chunk) + 2, message, ui.style(d.severity))
+                        message = module_ui.clip(d.message.splitlines()[0], free)
+                        c.put(row, gutter + len(chunk) + 2, message, module_ui.style(d.severity))
                 row += 1
             if i == b.cy:
                 col = disp_col(b.lines[i], b.cx)
@@ -721,8 +721,8 @@ class Editor:
 
     def token_spans(self, b, i):
         """Semantic colors of line i moved to display columns (tabs expanded)."""
-        spans = ui.syntax_spans(b.path, b.lines).get(i, []) + self.lsp.colors(b.path, b.lines, i)  # LSP over syntax
-        return ui.shift(b.lines[i], spans)
+        spans = module_ui.syntax_spans(b.path, b.lines).get(i, []) + self.lsp.colors(b.path, b.lines, i)  # LSP over syntax
+        return module_ui.shift(b.lines[i], spans)
 
     def write(self, name=""):
         b = self.buf
@@ -735,25 +735,25 @@ class Editor:
             self.lsp.saved(b.path, b.lines)
 
     def pick(self, title, items, preview=None):
-        return ui.pick(self.c, title, items, preview=preview, background=self.draw)
+        return module_ui.pick(self.c, title, items, preview=preview, background=self.draw)
 
     def find_files(self):
-        path = self.pick("Find Files", list_files(), ui.file_preview)
+        path = self.pick("Find Files", list_files(), module_ui.file_preview)
         if path:
             self.open(path)
 
     def git_status(self):
-        items = git.status()
+        items = module_git.status()
         if not items:
             self.msg = "Nothing in git status"
             return
-        path = self.pick("Git Status", items, ui.diff_preview)
+        path = self.pick("Git Status", items, module_ui.diff_preview)
         if path:
             self.open(path)
 
     def terminal(self):
         with self.c.suspend():
-            cli.run([os.environ.get("SHELL", "/bin/sh")])
+            module_cli.run([os.environ.get("SHELL", "/bin/sh")])
 
     def command(self, cmd):
         self.msg = ""
@@ -928,11 +928,11 @@ class Editor:
         if not command.strip():
             raise ValueError("use :!command")
         if not span:
-            _, out = cli.capture(["sh", "-c", f"exec 2>&1\n{command}"])
-            ui.popup(self.c, f"!{command.strip()}", out or "(no output)")
+            _, out = module_cli.capture(["sh", "-c", f"exec 2>&1\n{command}"])
+            module_ui.popup(self.c, f"!{command.strip()}", out or "(no output)")
             return
         first, last = self.line_range(span)
-        code, out = cli.capture(["sh", "-c", command], "\n".join(b.lines[first : last + 1]) + "\n")
+        code, out = module_cli.capture(["sh", "-c", command], "\n".join(b.lines[first : last + 1]) + "\n")
         if code != 0:
             self.msg = f"E: '{command.strip()}' failed (code {code}), nothing changed"
             return
@@ -1005,9 +1005,9 @@ class Editor:
         b.clamp()
 
     def handle(self, event):
-        insert = self.vim.mode == modal.INSERT
+        insert = self.vim.mode == module_modal.INSERT
         if event.kind == "mode":
-            self.start_insert() if event.value == modal.INSERT else self.leave_insert()
+            self.start_insert() if event.value == module_modal.INSERT else self.leave_insert()
         elif event.kind == "move":
             self.move(event.value, event.count)
         elif event.kind == "text":
@@ -1026,7 +1026,7 @@ class Editor:
 
     def move(self, action, times=1):
         b = self.buf
-        insert = self.vim.mode == modal.INSERT
+        insert = self.vim.mode == module_modal.INSERT
         if action in ("left", "right"):
             b.cx += times if action == "right" else -times
             b.clamp(insert)
@@ -1125,7 +1125,7 @@ class Editor:
         i1, i2, j1, j2 = hunk
         b = self.buf
         text = "\n".join([f"- {line}" for line in b.base[i1:i2]] + [f"+ {line}" for line in b.lines[j1:j2]])
-        ui.popup(self.c, "hunk", text)
+        module_ui.popup(self.c, "hunk", text)
 
     # --- language server ---
 
@@ -1152,7 +1152,7 @@ class Editor:
             return
         text = self.lsp.hover(b.path, b.lines, b.cy, b.cx)
         if text:
-            ui.popup(self.c, "hover", text)
+            module_ui.popup(self.c, "hover", text)
         else:
             self.msg = "No hover information"
 
@@ -1172,10 +1172,10 @@ class Editor:
     def location_preview(self, path, y):
         for b in self.buffers:
             if b.path == path:
-                return ui.around(b.lines, y)
+                return module_ui.around(b.lines, y)
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
-                return ui.around(f.read().splitlines(), y)
+                return module_ui.around(f.read().splitlines(), y)
         except OSError:
             return ["[cannot read]"]
 
@@ -1185,7 +1185,7 @@ class Editor:
         if not found:
             self.msg = "No diagnostics"
             return
-        choice = self.pick("Diagnostics", [(f"{d.line + 1}: [{d.severity}] {d.message.splitlines()[0]}", i) for i, d in enumerate(found)], lambda i: ui.around(b.lines, found[i].line))
+        choice = self.pick("Diagnostics", [(f"{d.line + 1}: [{d.severity}] {d.message.splitlines()[0]}", i) for i, d in enumerate(found)], lambda i: module_ui.around(b.lines, found[i].line))
         if choice is not None:
             self.goto(b.path, found[choice].line, found[choice].col)
 
@@ -1272,10 +1272,10 @@ def main(c, paths, config):
 
 
 if __name__ == "__main__":
-    args = cli.parse("Modal editor modeled on my Neovim setup.", "input", "config", many=("input",), required=("input",))
+    args = module_cli.parse("Modal editor modeled on my Neovim setup.", "input", "config", many=("input",), required=("input",))
     config = load_config(args.config)
     piped = "-" in args.input  # `ls | deditor -i -`: the paths come from the pipe, the keys from the terminal
     paths = []
     for value in args.input:
-        paths += [cli.path(line, "any") for line in cli.stdin_lines()] if value == "-" else [cli.path(value)]
-    ui.run(lambda c: main(c, paths, config), raw=True, tty=piped)
+        paths += [module_cli.path(line, "any") for line in module_cli.stdin_lines()] if value == "-" else [module_cli.path(value)]
+    module_ui.run(lambda c: main(c, paths, config), raw=True, tty=piped)

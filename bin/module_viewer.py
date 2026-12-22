@@ -6,7 +6,7 @@ The frontend starts once and gets every run: Ctrl+L is the next content and Ctrl
 import ctypes
 from pathlib import Path
 
-import cli
+import module_cli
 
 
 class Info(ctypes.Structure):
@@ -43,8 +43,8 @@ def core_extensions(library):
 def read_cores(cores):
     """{core name: (set of extensions, reads many files)}. Loading a core runs its start-up code, so the answer is
     kept in the cache and only asked again when the .so changes (size or date)."""
-    cache_file = cli.cache_dir("viewer") / "cores.json"
-    cache = cli.load_json(cache_file)
+    cache_file = module_cli.cache_dir("viewer") / "cores.json"
+    cache = module_cli.load_json(cache_file)
     found, changed = {}, False
     for library in sorted(Path(cores).glob("*.so")):
         stat = library.stat()
@@ -56,11 +56,11 @@ def read_cores(cores):
             extensions, many = core_extensions(library) or (set(), False)
             cache[library.stem] = {"key": key, "extensions": sorted(extensions), "many": many}
             changed = True
-            cli.debug(f"asked {library.name}: {sorted(extensions)} many={many}")
+            module_cli.debug(f"asked {library.name}: {sorted(extensions)} many={many}")
         if extensions:
             found[library.stem] = (extensions, many)
     if changed:
-        cli.save_json(cache_file, cache)
+        module_cli.save_json(cache_file, cache)
     return found
 
 

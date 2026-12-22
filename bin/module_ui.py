@@ -10,9 +10,9 @@ import sys
 import textwrap
 import time
 
-import cli
-import git
-import input
+import module_cli
+import module_git
+import module_input
 
 # ---- Theme: the only place in the project that picks colors ----
 # Other files ask for a role by name (ui.style("keyword")) and never for a color. To change the look, edit
@@ -115,7 +115,7 @@ BAR_FULL, BAR_EMPTY = "█", "░"
 SPARK = " ▁▂▃▄▅▆▇█"
 BORDER = ("┌", "┐", "└", "┘", "─", "│")  # every window; rounded: ("╭", "╮", "╰", "╯", "─", "│")
 
-# The arrow keys are left out on purpose: no program uses them. "up", "down"... come from controllers (input.py).
+# The arrow keys are left out on purpose: no program uses them. "up", "down"... come from controllers (module_input.py).
 _NAMED = {
     curses.KEY_HOME: "home",
     curses.KEY_END: "end",
@@ -183,7 +183,7 @@ def label_role(text):
     return LABELS[zlib.crc32(text.encode()) % len(LABELS)]
 
 
-human = cli.human  # sizes as text live in cli.py: programs without a screen use them too
+human = module_cli.human  # sizes as text live in module_cli.py: programs without a screen use them too
 
 
 def spark(values, width, top):
@@ -275,8 +275,8 @@ class Canvas:
                 self.toast(text)
             self.pads.notices.clear()
             for _pad, _code, action in self.pads.read(now) + self.pads.tick(now):
-                if input.to_key(action):
-                    self.queued.append(input.to_key(action))
+                if module_input.to_key(action):
+                    self.queued.append(module_input.to_key(action))
             if self.queued:
                 return self.queued.pop(0)
             k = self.keyboard(0)
@@ -653,7 +653,7 @@ def shift(line, spans):
 
 def diff_preview(path, limit=200):
     """Colored git diff of a file; a file with no diff (new, unchanged) shows its beginning."""
-    text = git.diff(path)
+    text = module_git.diff(path)
     if not text.strip():
         return file_preview(path)
     lines = []
@@ -750,7 +750,7 @@ def run(main, raw=False, tty=False, pads=True):
         scr.keypad(True)
         if raw:
             curses.raw()
-        c = Canvas(scr, input.Gamepads({}) if pads else None)
+        c = Canvas(scr, module_input.Gamepads({}) if pads else None)
         c.cursor()
         return main(c)
 

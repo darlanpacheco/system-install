@@ -14,9 +14,9 @@ import os
 import shutil
 from pathlib import Path
 
-import cli
-import ui
-from trash import all_trashes, items, remove, send, trash_for
+import module_cli
+import module_ui
+from module_trash import all_trashes, items, remove, send, trash_for
 
 # ---- commands ----
 
@@ -25,56 +25,56 @@ def put(sources, dry_run):
     for source in sources:
         path = Path(os.path.abspath(source))
         if dry_run and os.path.lexists(path):
-            cli.info(f"would trash {path}  ->  {trash_for(path)[0]}")
+            module_cli.info(f"would trash {path}  ->  {trash_for(path)[0]}")
             continue
         try:
-            cli.debug(f"{path} -> {send(path)}")
+            module_cli.debug(f"{path} -> {send(path)}")
         except (OSError, ValueError) as error:
-            cli.die(f"could not trash '{source}': {error}")
+            module_cli.die(f"could not trash '{source}': {error}")
 
 
 def label(item):
-    return f"{item.date.replace('T', ' '):<19}  {cli.human(item.size):>9}  {item.original}"
+    return f"{item.date.replace('T', ' '):<19}  {module_cli.human(item.size):>9}  {item.original}"
 
 
 def status():
     found = items()
     if not found:
-        cli.info("The trash is empty")
+        module_cli.info("The trash is empty")
         return
     for item in found:
-        cli.info(label(item))
-    cli.info(f"{len(found)} item(s), {cli.human(sum(i.size for i in found))}")
+        module_cli.info(label(item))
+    module_cli.info(f"{len(found)} item(s), {module_cli.human(sum(i.size for i in found))}")
 
 
 def restore(args):
     found = items()
     if not found:
-        cli.die("The trash is empty")
+        module_cli.die("The trash is empty")
     choices = [(label(item), index) for index, item in enumerate(found)]
-    index = ui.run(lambda c: ui.pick(c, "Restore", choices, full=True, preview=lambda i: ui.file_preview(found[i].stored)),
+    index = module_ui.run(lambda c: module_ui.pick(c, "Restore", choices, full=True, preview=lambda i: module_ui.file_preview(found[i].stored)),
                    tty=True, pads=True)
     if index is None:
         return
     item = found[index]
     if os.path.lexists(item.original):
         if not args.force:
-            cli.die(f"'{item.original}' already exists (use -f to replace it)")
+            module_cli.die(f"'{item.original}' already exists (use -f to replace it)")
         if not args.dry_run:
             remove(item.original)
     if args.dry_run:
-        cli.info(f"would restore {item.original}")
+        module_cli.info(f"would restore {item.original}")
         return
     item.original.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(item.stored), str(item.original))
     item.info.unlink(missing_ok=True)
-    cli.info(f"restored {item.original}")
+    module_cli.info(f"restored {item.original}")
 
 
 def empty(dry_run):
     found = items()
     if dry_run:
-        cli.info(f"would delete {len(found)} item(s), {cli.human(sum(i.size for i in found))}")
+        module_cli.info(f"would delete {len(found)} item(s), {module_cli.human(sum(i.size for i in found))}")
         return
     for trash, _top in all_trashes():
         for part in ("files", "info", "expunged"):
@@ -82,11 +82,11 @@ def empty(dry_run):
             for child in folder.iterdir() if folder.is_dir() else ():
                 remove(child)
         (trash / "directorysizes").unlink(missing_ok=True)
-    cli.info(f"deleted {len(found)} item(s), {cli.human(sum(i.size for i in found))}")
+    module_cli.info(f"deleted {len(found)} item(s), {module_cli.human(sum(i.size for i in found))}")
 
 
 def main():
-    parser = cli.Parser("Trash helper.", "input", "dry-run", "verbose", "force", many=("input",))
+    parser = module_cli.Parser("Trash helper.", "input", "dry-run", "verbose", "force", many=("input",))
     parser.add("command", choices=["put", "status", "restore", "empty"])
     args = parser.parse()
     if args.command == "put":
@@ -102,4 +102,4 @@ def main():
 
 
 if __name__ == "__main__":
-    cli.entry(main)
+    module_cli.entry(main)

@@ -7,7 +7,7 @@
 import sys
 from pathlib import Path
 
-import cli
+import module_cli
 
 FILTERS = [
     "--filter=+ library/musics/**",
@@ -18,7 +18,7 @@ FILTERS = [
 
 
 def main():
-    parser = cli.Parser("Cloud storage helper.", "dry-run", "verbose")
+    parser = module_cli.Parser("Cloud storage helper.", "dry-run", "verbose")
     parser.add("command", choices=["status", "pull", "push", "lock", "unlock"])
     parser.add("remote", help="rclone remote name")
     parser.add("storage", help="local storage folder")
@@ -29,7 +29,7 @@ def main():
     remote = f"{args.remote}:"
 
     def run(*command):
-        return cli.run(["sudo", *command], args.dry_run)
+        return module_cli.run(["sudo", *command], args.dry_run)
 
     if args.command == "status":
         run("rclone", "check", remote, args.storage, *FILTERS, "--progress")
@@ -47,4 +47,4 @@ def main():
 
 
 if __name__ == "__main__":
-    cli.entry(main)
+    module_cli.entry(main)

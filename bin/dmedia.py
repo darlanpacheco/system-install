@@ -15,8 +15,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-import cli
-import files
+import module_cli
+import module_files
 
 # Media defaults. Everything here can be overridden by a flag, never by omission.
 CRF_BY_HEIGHT = ((480, 18), (720, 20), (None, 24))  # height <= limit -> crf; None = anything bigger
@@ -64,19 +64,19 @@ def check_formats(args, to_choices=None):
     args.src_ext = extensions(args.src_ext)
     args.dst_ext = extensions(args.dst_ext)[0] if args.dst_ext.strip(". ") else ""
     if not args.src_ext or not args.dst_ext:
-        cli.die("--from and --to cannot be empty")
+        module_cli.die("--from and --to cannot be empty")
     if to_choices and args.dst_ext not in to_choices:
-        cli.die(f"--to {args.dst_ext} is not supported; use one of: {' '.join(to_choices)}")
+        module_cli.die(f"--to {args.dst_ext} is not supported; use one of: {' '.join(to_choices)}")
 
 
 def files_in(path, exts):
     """A single file (any format), or every file with one of these extensions directly inside a folder."""
-    path = cli.path(path, "any")
+    path = module_cli.path(path, "any")
     if path.is_file():
         return [path]
-    found = files.in_folder(path, exts)
+    found = module_files.in_folder(path, exts)
     if not found:
-        cli.die(f"no {' '.join(exts)} files in '{path}'")
+        module_cli.die(f"no {' '.join(exts)} files in '{path}'")
     return found
 
 
@@ -87,7 +87,7 @@ def ffprobe(path, entries, *extra):
         text=True,
     )
     if result.returncode != 0:
-        cli.die(f"ffprobe failed on '{path}': {result.stderr.strip()}")
+        module_cli.die(f"ffprobe failed on '{path}': {result.stderr.strip()}")
     return result.stdout
 
 
@@ -111,12 +111,12 @@ def crf_for(height):
 
 
 def cmd_probe(argv):
-    args = cli.parse("List the streams of a file with the index to use in `video`.", "input", "json",
+    args = module_cli.parse("List the streams of a file with the index to use in `video`.", "input", "json",
                      required=("input",), argv=argv)
-    cli.need("ffprobe")
+    module_cli.need("ffprobe")
     path = Path(args.input)
     if not path.is_file():
-        cli.die(f"'{path}' is not a file")
+        module_cli.die(f"'{path}' is not a file")
 
     out = ffprobe(
         path,
@@ -176,7 +176,7 @@ def video_command(src, dst, args):
 
 
 def cmd_video(argv):
-    parser = cli.Parser("Re-encode a video, or every .mkv in a folder, keeping only the chosen tracks.",
+    parser = module_cli.Parser("Re-encode a video, or every .mkv in a folder, keeping only the chosen tracks.",
                         "input", "output", "dry-run", "verbose", "force", required=("input", "output"))
     add_formats(parser, VIDEO_FROM, VIDEO_TO)
     parser.add("-V", "--video-track", type=int, metavar="N", help="video track to keep (re-encoded)")
@@ -188,8 +188,8 @@ def cmd_video(argv):
     parser.add("--sub-enc", default=SUB_ENC, metavar="CODEC", help=f"subtitle codec (default {SUB_ENC})")
     parser.add("--crf", type=int, metavar="N", help="fixed quality instead of the one picked from the height")
     args = parser.parse(argv)
-    cli.need("ffmpeg")
-    cli.need("ffprobe")
+    module_cli.need("ffmpeg")
+    module_cli.need("ffprobe")
 
     check_formats(args)
     sources = files_in(args.input, args.src_ext)
@@ -201,76 +201,76 @@ def cmd_video(argv):
     for src in sources:
         dst = out / (src.stem + args.dst_ext) if batch or out.is_dir() else out
         if dst.resolve() == src.resolve():
-            cli.die(f"output would overwrite the input: {src}")
-        cli.info(f"{src.name} -> {dst}")
-        if cli.run(video_command(src, dst, args), args.dry_run) != 0:
-            cli.warn(f"ffmpeg failed on {src.name}")
+            module_cli.die(f"output would overwrite the input: {src}")
+        module_cli.info(f"{src.name} -> {dst}")
+        if module_cli.run(video_command(src, dst, args), args.dry_run) != 0:
+            module_cli.warn(f"ffmpeg failed on {src.name}")
             failed += 1
     if failed:
-        cli.die(f"{failed} of {len(sources)} failed")
+        module_cli.die(f"{failed} of {len(sources)} failed")
 
 
 # --- rename ----------------------------------------------------------------------
 
 
 def cmd_rename(argv):
-    parser = cli.Parser("Rename episodes 'Show - 5.mkv' to 'NAME-005.mkv' and set the mkv title to match.",
+    parser = module_cli.Parser("Rename episodes 'Show - 5.mkv' to 'NAME-005.mkv' and set the mkv title to match.",
                         "input", "dry-run", required=("input",))
     parser.add("--name", required=True, help="base name of the series")
     args = parser.parse(argv)
-    cli.need("mkvpropedit")
+    module_cli.need("mkvpropedit")
 
     folder = Path(args.input)
     if not folder.is_dir():
-        cli.die(f"'{folder}' is not a folder")
+        module_cli.die(f"'{folder}' is not a folder")
     for src in files_in(folder, (RENAME_EXT,)):
         match = EPISODE.search(src.name)
         if not match:
-            cli.warn(f"no episode number in '{src.name}', skipped")
+            module_cli.warn(f"no episode number in '{src.name}', skipped")
             continue
         dst = folder / f"{args.name}-{int(match.group(1)):03d}{RENAME_EXT}"
         if dst.exists() and dst != src:
-            cli.warn(f"'{dst.name}' already exists, '{src.name}' skipped")
+            module_cli.warn(f"'{dst.name}' already exists, '{src.name}' skipped")
             continue
-        cli.info(f"{src.name} -> {dst.name}")
+        module_cli.info(f"{src.name} -> {dst.name}")
         if args.dry_run:
-            cli.show(["mv", "-n", src, dst])
-            cli.show(["mkvpropedit", dst, "--edit", "info", "--set", f"title={dst.name}"])
+            module_cli.show(["mv", "-n", src, dst])
+            module_cli.show(["mkvpropedit", dst, "--edit", "info", "--set", f"title={dst.name}"])
             continue
         src.rename(dst)
-        cli.run(["mkvpropedit", dst, "--edit", "info", "--set", f"title={dst.name}"])
+        module_cli.run(["mkvpropedit", dst, "--edit", "info", "--set", f"title={dst.name}"])
 
 
 # --- audio -----------------------------------------------------------------------
 
 
 def cmd_audio(argv):
-    parser = cli.Parser("Convert music between formats. The original is deleted only after a successful conversion.",
+    parser = module_cli.Parser("Convert music between formats. The original is deleted only after a successful conversion.",
                         "input", "dry-run", "verbose", "force", required=("input",))
     add_formats(parser, MUSIC_FROM, MUSIC_TO, tuple(MUSIC_ENCODERS))
     parser.add("--keep", action="store_true", help="keep the original files")
     args = parser.parse(argv)
     check_formats(args, tuple(MUSIC_ENCODERS))
-    cli.need("ffmpeg")
+    module_cli.need("ffmpeg")
 
     failed = 0
     for src in files_in(args.input, tuple(e for e in args.src_ext if e != args.dst_ext)):
         dst = src.with_suffix(args.dst_ext)
         if dst == src:
-            cli.warn(f"'{src.name}' is already {args.dst_ext}, skipped")
+            module_cli.warn(f"'{src.name}' is already {args.dst_ext}, skipped")
             continue
-        cli.info(f"{src.name} -> {dst.name}")
+        module_cli.info(f"{src.name} -> {dst.name}")
         command = ["ffmpeg", *QUIET, "-i", str(src), "-c:a", MUSIC_ENCODERS[args.dst_ext], "-y" if args.force else "-n", str(dst)]
-        if cli.run(command, args.dry_run) != 0:
-            cli.warn(f"ffmpeg failed on {src.name}")
+        if module_cli.run(command, args.dry_run) != 0:
+            module_cli.warn(f"ffmpeg failed on {src.name}")
             failed += 1
         elif not args.keep:
             if args.dry_run:
-                cli.show(["rm", src])
+                module_cli.show(["rm", src])
             else:
                 src.unlink()
     if failed:
-        cli.die(f"{failed} failed")
+        module_cli.die(f"{failed} failed")
 
 
 # --- entry -----------------------------------------------------------------------

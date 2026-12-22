@@ -3,14 +3,14 @@
 import os
 import time
 
-import cli
-import modal
-import system
-import ui
+import module_cli
+import module_modal
+import module_system
+import module_ui
 
 
 def read_volume():
-    out = cli.capture(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1)[1].split()
+    out = module_cli.capture(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=1)[1].split()
     try:
         return int(float(out[1]) * 100)
     except (ValueError, IndexError):
@@ -18,11 +18,11 @@ def read_volume():
 
 
 def stats(gpu):
-    """volume, temperatures and memory in one line; the readers come from system.py."""
+    """volume, temperatures and memory in one line; the readers come from module_system.py."""
     volume = read_volume()
-    cpu_temp = system.read_temp(system.find_hwmon("k10temp", "coretemp", "zenpower"))
+    cpu_temp = module_system.read_temp(module_system.find_hwmon("k10temp", "coretemp", "zenpower"))
     gpu_temp = gpu.data["temp"] if gpu.data else None
-    mem, root = system.meminfo(), os.statvfs("/")
+    mem, root = module_system.meminfo(), os.statvfs("/")
     return " ".join(
         [
             f"VOLUME {volume if volume is not None else '-'}",
@@ -35,9 +35,9 @@ def stats(gpu):
 
 
 def main(c):
-    gpu = system.Gpu()
+    gpu = module_system.Gpu()
     right, last = "", 0
-    vim = modal.Modal(insert_keys=(), allow=())
+    vim = module_modal.Modal(insert_keys=(), allow=())
     while True:
         if time.time() - last >= 1:
             right, last = stats(gpu), time.time()
@@ -50,10 +50,10 @@ def main(c):
         if key is None or key == "resize":
             continue
         event = vim.feed(key)
-        if key == "ctrl-c" or (event and event.kind == "command" and event.value in modal.QUIT):
+        if key == "ctrl-c" or (event and event.kind == "command" and event.value in module_modal.QUIT):
             return
 
 
 if __name__ == "__main__":
-    cli.parse("Status bar: clock, volume, temperatures and memory.")
-    ui.run(main)
+    module_cli.parse("Status bar: clock, volume, temperatures and memory.")
+    module_ui.run(main)

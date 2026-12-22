@@ -3,10 +3,10 @@
 import os
 import shlex
 
-import cli
-import files
-import modal
-import ui
+import module_cli
+import module_files
+import module_modal
+import module_ui
 
 
 LISTED = None  # `ls | dexplorer -i -`: names given on the pipe (relative to the current folder) instead of a folder
@@ -15,7 +15,7 @@ LISTED = None  # `ls | dexplorer -i -`: names given on the pipe (relative to the
 def list_items(path):
     if LISTED is not None:
         return [] if path == ".." else LISTED
-    return files.list_dir(path)
+    return module_files.list_dir(path)
 
 
 def get_path(item, base="."):
@@ -26,19 +26,19 @@ def read_preview(path, height):
     """A folder is a list of names (drawn like a column); a file is colored lines."""
     if os.path.isdir(path):
         return list_items(path)
-    return tuple(ui.file_preview(path, limit=height))
+    return tuple(module_ui.file_preview(path, limit=height))
 
 
 def paint_items(base, marked, active, sizes=None):
     def paint(c, y, x, w, item, selected):
         full = get_path(item, base)
         is_dir = os.path.isdir(full)
-        role = "folder" if is_dir else "executable" if files.is_program(full) else 0
-        attr = ui.highlight(role) if full in marked or (selected and active) else ui.style(role)
+        role = "folder" if is_dir else "executable" if module_files.is_program(full) else 0
+        attr = module_ui.highlight(role) if full in marked or (selected and active) else module_ui.style(role)
         name = f"{item}/" if is_dir else item
-        size = ui.human(sizes[item]) if sizes and item in sizes else ""
+        size = module_ui.human(sizes[item]) if sizes and item in sizes else ""
         room = w - len(size) - 3 if size else w
-        c.put(y, x, ui.clip(f"  {name}", room).ljust(room), attr)
+        c.put(y, x, module_ui.clip(f"  {name}", room).ljust(room), attr)
         if size:  # the weight, on the right
             c.put(y, x + room, f" {size} ".rjust(w - room), attr)
 
@@ -50,9 +50,9 @@ def draw_column(c, y, x, h, w, content, view=None, base=".", marked=(), active=F
     if vim:
         vim.draw(c, y + h - 1, start)
     if isinstance(content, tuple):  # file preview lines
-        ui.draw_lines(c, y + 1, x + 2, h - 2, w - 4, content)
+        module_ui.draw_lines(c, y + 1, x + 2, h - 2, w - 4, content)
     else:
-        view = view or ui.ListView()
+        view = view or module_ui.ListView()
         view.draw(c, y + 1, x + 1, h - 2, w - 2, content, paint_items(base, marked, active, sizes))
 
 
@@ -63,8 +63,8 @@ def where(path, width):
 
 
 def main(c):
-    view = ui.ListView()
-    vim = modal.Modal(insert_keys=())  # no text entry here: normal mode only
+    view = module_ui.ListView()
+    vim = module_modal.Modal(insert_keys=())  # no text entry here: normal mode only
     marked = set()
     while True:
         h, w = c.size()
@@ -74,10 +74,10 @@ def main(c):
         view.cursor = max(0, min(view.cursor, len(items) - 1))
         selected = items[view.cursor] if items else None
         preview = read_preview(get_path(selected), h - 2) if selected else []
-        sizes = files.sizes(".", items)
-        where_am_i = f"{view.cursor + 1}/{len(items)}  {ui.human(sum(sizes.values()))}" if items else "0/0"
+        sizes = module_files.sizes(".", items)
+        where_am_i = f"{view.cursor + 1}/{len(items)}  {module_ui.human(sum(sizes.values()))}" if items else "0/0"
         if selected:  # the permissions of what is selected, like ls -l
-            where_am_i = f"{files.mode(get_path(selected))}  {where_am_i}"
+            where_am_i = f"{module_files.mode(get_path(selected))}  {where_am_i}"
 
         c.clear()
         draw_column(c, 0, 0, h, col1, parent, base="..")
@@ -101,7 +101,7 @@ def main(c):
                 os.chdir(selected)
                 view.cursor = 0
         elif event.kind == "command":
-            if event.value in modal.QUIT:
+            if event.value in module_modal.QUIT:
                 return [] if LISTED is not None else [os.getcwd()]
         elif event.value == " " and selected:
             marked ^= {get_path(selected)}
@@ -112,16 +112,16 @@ def main(c):
 
 
 if __name__ == "__main__":
-    args = cli.parse("3-column file browser. Prints the chosen paths. With -i -, browses a list of paths from a pipe.", "input", required=("input",))
+    args = module_cli.parse("3-column file browser. Prints the chosen paths. With -i -, browses a list of paths from a pipe.", "input", required=("input",))
     if args.input == "-":
-        LISTED = [name for name in cli.stdin_lines() if os.path.lexists(name) or cli.warn(f"'{name}' does not exist, skipped")]
+        LISTED = [name for name in module_cli.stdin_lines() if os.path.lexists(name) or module_cli.warn(f"'{name}' does not exist, skipped")]
         if not LISTED:
-            cli.die("the list is empty")
+            module_cli.die("the list is empty")
     else:
-        os.chdir(cli.path(args.input, "dir"))
+        os.chdir(module_cli.path(args.input, "dir"))
     try:
-        result = ui.run(main, tty=True)
+        result = module_ui.run(main, tty=True)
     except Exception as error:
-        cli.die(str(error))
+        module_cli.die(str(error))
     if result:
         print(" ".join(shlex.quote(item) for item in result))

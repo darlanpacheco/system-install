@@ -32,7 +32,7 @@ Insert mode:  letters type; only Ctrl-P / Ctrl-N (and a d-pad) still navigate; E
 
 from collections import namedtuple
 
-import ui
+import module_ui
 
 NORMAL, INSERT, COMMAND = "normal", "insert", "command"
 QUIT = ("q", "q!", "qa", "qa!")  # the command lines that quit, in every program
@@ -61,7 +61,7 @@ class Modal:
         self.allow = None if allow is None else frozenset(allow)
         self.tap_insert, self.tap_wait = tap_insert, tap_wait
         self.pending = ""
-        self.line = ui.Input()  # what is typed after ":"
+        self.line = module_ui.Input()  # what is typed after ":"
         self.counts = counts
         self.digits = ""  # the count being typed
         self.prefixes = {c[:i] for c in commands for i in range(1, len(c))}
@@ -102,7 +102,7 @@ class Modal:
             return x_end
         text = f" {self.typing} "
         x = x_end - len(text) - 1
-        c.put(y, x, text, ui.style("window_text"))
+        c.put(y, x, text, module_ui.style("window_text"))
         return x
 
     def set_mode(self, mode):
@@ -139,8 +139,8 @@ class Modal:
             return Event("search", text, 1 if self.prefix == "/" else -1)  # count: the direction
         if key == "esc" or (key == "backspace" and not self.line.text):
             self.set_mode(NORMAL)
-        elif ui.Navigator.step(ui.Navigator.lookup(key) if len(key) > 1 else None):
-            self.walk_history(ui.Navigator.step(ui.Navigator.lookup(key)))
+        elif module_ui.Navigator.step(module_ui.Navigator.lookup(key) if len(key) > 1 else None):
+            self.walk_history(module_ui.Navigator.step(module_ui.Navigator.lookup(key)))
         else:
             self.recall = None
             self.line.handle(key)
@@ -164,7 +164,7 @@ class Modal:
     def feed_normal(self, key):
         if not self.pending and len(key) == 1 and key in self.lines:
             self.set_mode(COMMAND)
-            self.line, self.prefix, self.recall = ui.Input(), key, None
+            self.line, self.prefix, self.recall = module_ui.Input(), key, None
             return None
         if not self.pending and key in self.insert_keys:
             self.set_mode(INSERT)
@@ -178,7 +178,7 @@ class Modal:
             return None
         self.pending = ""
         count, self.digits = int(self.digits or 1), ""
-        action = ui.Navigator.lookup(seq)
+        action = module_ui.Navigator.lookup(seq)
         if self.moves(action):
             return Event("move", action, count)
         return Event("key", seq, count)
@@ -187,7 +187,7 @@ class Modal:
         if key == "esc":
             self.set_mode(NORMAL)
             return Event("mode", NORMAL)
-        action = ui.Navigator.lookup(key) if len(key) > 1 else None
+        action = module_ui.Navigator.lookup(key) if len(key) > 1 else None
         if self.moves(action):
             return Event("move", action)
         if len(key) == 1 and key.isprintable():
@@ -196,17 +196,17 @@ class Modal:
 
 
 def demo(c):
-    """Try it: `python3 modal.py`. Move with i k j l, press a to type, Esc to go back, :q to quit."""
+    """Try it: `python3 module_modal.py`. Move with i k j l, press a to type, Esc to go back, :q to quit."""
     vim = Modal(allow=("up", "down", "left", "right"))
     y = x = 0
     typed, last = "", None
     while True:
         h, w = c.size()
         c.clear()
-        c.put(0, 0, f"{vim.mode.upper()}  last: {last}  typed: {typed}", ui.style("bold"))
+        c.put(0, 0, f"{vim.mode.upper()}  last: {last}  typed: {typed}", module_ui.style("bold"))
         c.put(2 + y, 2 + x, "█")
         vim.draw(c, h - 1, w)
-        c.put(h - 1, 0, "a insert  Esc normal  i k j l move  :q quit", ui.style("dim"))
+        c.put(h - 1, 0, "a insert  Esc normal  i k j l move  :q quit", module_ui.style("dim"))
         c.refresh()
         event = vim.feed(c.key())
         last = event
@@ -224,4 +224,4 @@ def demo(c):
 
 
 if __name__ == "__main__":
-    ui.run(demo)
+    module_ui.run(demo)

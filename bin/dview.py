@@ -18,9 +18,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-import cli
-import files
-from viewer import read_cores, runs, runs_text
+import module_cli
+import module_files
+from module_viewer import read_cores, runs, runs_text
 
 BUILD = Path(__file__).resolve().parents[2] / "frontend" / "builds" / "linux"
 EMULATOR = BUILD / "frontend"
@@ -35,13 +35,13 @@ def inputs(values):
                 if line.strip():
                     yield from inputs([line.strip()])
             continue
-        path = cli.path(value)
+        path = module_cli.path(value)
         if path.is_dir():
-            yield from files.walk(path)
+            yield from module_files.walk(path)
         elif path.is_file():
             yield path
         else:
-            cli.warn(f"'{value}' does not exist, skipped")
+            module_cli.warn(f"'{value}' does not exist, skipped")
 
 
 def playlist(values, cores, only_core):
@@ -59,11 +59,11 @@ def playlist(values, cores, only_core):
         if core and resolved not in seen:
             seen.add(resolved)
             items.append((resolved, core))
-    return sorted(items, key=lambda item: files.natural_key(item[0]))
+    return sorted(items, key=lambda item: module_files.natural_key(item[0]))
 
 
 def main():
-    parser = cli.Parser(
+    parser = module_cli.Parser(
         "Open files in the frontend, each one in the core that reads it.",
         "input", "dry-run", "verbose", "quiet", "json", many=("input",), required=("input",),
     )
@@ -71,14 +71,14 @@ def main():
     args = parser.parse()
 
     if not EMULATOR.is_file():
-        cli.die(f"frontend not built: {EMULATOR}")
+        module_cli.die(f"frontend not built: {EMULATOR}")
     cores = read_cores(CORES)
     if args.core and args.core not in cores:
-        cli.die(f"no core named '{args.core}' (known: {', '.join(sorted(cores)) or 'none'})")
+        module_cli.die(f"no core named '{args.core}' (known: {', '.join(sorted(cores)) or 'none'})")
 
     items = playlist(args.input, cores, args.core)
     if not items:
-        cli.die("no file here is read by any core")
+        module_cli.die("no file here is read by any core")
 
     if args.json:
         print(json.dumps([{"path": path, "core": core} for path, core in items], indent=2))
@@ -87,16 +87,16 @@ def main():
     groups = runs(items, cores)
     for index, (core, paths) in enumerate(groups, 1):
         what = paths[0] if len(paths) == 1 else f"{len(paths)} files, from {paths[0]}"
-        cli.info(f"[{index}/{len(groups)}] {core}: {what}")
+        module_cli.info(f"[{index}/{len(groups)}] {core}: {what}")
 
     if args.dry_run:
-        cli.run([EMULATOR, "--runs", "<file with the runs above>"], dry_run=True)
+        module_cli.run([EMULATOR, "--runs", "<file with the runs above>"], dry_run=True)
         return
     with tempfile.NamedTemporaryFile("w", suffix=".runs", delete=True) as handle:
         handle.write(runs_text(groups, CORES))
         handle.flush()
-        sys.exit(cli.run([EMULATOR, "--runs", handle.name]))
+        sys.exit(module_cli.run([EMULATOR, "--runs", handle.name]))
 
 
 if __name__ == "__main__":
-    cli.entry(main)
+    module_cli.entry(main)
