@@ -1,4 +1,4 @@
-"""Command line of the sources (frontend.py -i <library> --sources ...), built on the shared `cli` module."""
+"""Command line of the sources (arcadia.py -i <library> --sources ...), built on the shared `cli` module."""
 import argparse
 import dataclasses
 import json
@@ -20,7 +20,7 @@ def pick(files, args):
 
 def run(root, argv):
     sources = discover()
-    parser = cli.Parser("Browse and download from a source.", "json", "dry-run", prog="frontend.py -i <library> --sources")
+    parser = cli.Parser("Browse and download from a source.", "json", "dry-run", prog="arcadia.py -i <library> --sources")
     parser.add_argument("source", nargs="?", choices=sorted(sources))
     parser.add_argument("action", nargs="?", choices=["list", "files", "get"])
     parser.add_argument("url", nargs="?")

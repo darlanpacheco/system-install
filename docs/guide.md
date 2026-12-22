@@ -8,7 +8,7 @@ Programs and libraries of the system. A program is an **executable** `bin/x.py`;
 | `dtop` | system monitor: cpu, gpu, mem, disks, net, processes |
 | `deditor` | modal editor modeled on my Neovim setup: `deditor -i FILE [-i FILE...]` or `-i FOLDER` (Find Files there) |
 | `dmenu` | app launcher |
-| `frontend` | library launcher (games, music, video) with gamepad support: `frontend -i LIBRARY [-C list.json]` |
+| `arcadia` | library launcher (games, music, video) with gamepad support: `arcadia -i LIBRARY [-C list.json]` |
 | `dview` | opens files in the `frontend`, each in the core that reads its extension: `dview -i FILE\|FOLDER\|- [-n] [-j] [--core NAME]` (`-` reads paths from stdin: `find . -name '*.cbz' \| dview -i -`). the frontend opens once; a core that reads many files (the image viewer) gets them all, and Ctrl+L is the next content and Ctrl+J the previous one, changing run in the same window at the ends |
 | `dexplorer` | 3-column file browser: `dexplorer -i FOLDER`, prints the chosen paths (`x=$(dexplorer -i .)`) |
 | `dbar` | status bar (clock, volume, temperatures) |
@@ -40,13 +40,13 @@ The test for any change: *"if I want this to be different everywhere, how many l
 ### Examples (all of them were real inconsistencies that got fixed)
 
 **A selected row.** It was drawn three ways: a gray bar in `dtop`, reverse video in `dexplorer`, bold reverse in
-`frontend` and the pickers. Now it is one function; every list calls it, so they cannot differ:
+`arcadia` and the pickers. Now it is one function; every list calls it, so they cannot differ:
 
 ```python
 # before: each program decided
 c.put(y, x, line, ui.REVERSE)                  # dexplorer
 c.put(y, x, line, ui.style("selected"))        # dtop
-c.put(y, x, label, ui.REVERSE | ui.BOLD)       # frontend
+c.put(y, x, label, ui.REVERSE | ui.BOLD)       # arcadia
 
 # after: ui.py decides, once
 c.put(y, x, line, ui.highlight())              # everywhere
@@ -75,11 +75,11 @@ args = cli.parse("3-column file browser.", "input", required=("input",))   # ref
 root = cli.path(args.input, "dir")                                          # ~ expanded, checked, one message
 ```
 
-**Reading the system.** `dbar` imported `dtop` just to reuse its temperature reader, and `frontend` had its own copy
+**Reading the system.** `dbar` imported `dtop` just to reuse its temperature reader, and `arcadia` had its own copy
 of the `/proc/<pid>/stat` parser. A program must never import another program: shared code goes to a module.
 
 ```python
-import system                       # dtop, dbar and frontend all read /proc through this
+import system                       # dtop, dbar and arcadia all read /proc through this
 temp = system.read_temp(system.find_hwmon("k10temp"))
 ```
 
@@ -89,10 +89,10 @@ temp = system.read_temp(system.find_hwmon("k10temp"))
 import files
 files.list_dir(path)                                  # folders first, then extension, then name
 files.walk(".", hidden, files.IGNORE, limit=50000)    # the editor's Find Files
-files.natural_key                                     # file2 before file10, in frontend
+files.natural_key                                     # file2 before file10, in arcadia
 ```
 
-**A controller.** The game controller worked only in `frontend`. Instead of adding it to each program, it went into
+**A controller.** The game controller worked only in `arcadia`. Instead of adding it to each program, it went into
 the one place every program already reads keys from, and all of them got it at once:
 
 ```python
@@ -139,10 +139,10 @@ before writing a helper in a program, check if one already exists; if two progra
 |---|---|---|
 | `ui.py` | drawing, the theme (colors), keys, lists, pickers, previews | every program with a screen |
 | `cli.py` | flags, messages, running commands, paths, config files, sizes as text (`cli.human`) | every program |
-| `modal.py` | normal / insert mode, counts, commands | `dexplorer`, `dtop`, `frontend`, `deditor` |
-| `input.py` | game controllers (evdev) → actions → keys | `ui.py` (all screens), `frontend` |
-| `files.py` | list a folder, walk a tree, natural sort, sizes, permissions, ignored folders | `dexplorer`, `deditor`, `frontend`, `dmedia`, `dmenu`, `dtrash` |
-| `system.py` | `/proc` and `/sys`: cpu, memory, disks, mount points, network, temperatures, processes, GPU | `dtop`, `dbar`, `frontend`, `dtrash` |
+| `modal.py` | normal / insert mode, counts, commands | `dexplorer`, `dtop`, `arcadia`, `deditor` |
+| `input.py` | game controllers (evdev) → actions → keys | `ui.py` (all screens), `arcadia` |
+| `files.py` | list a folder, walk a tree, natural sort, sizes, permissions, ignored folders | `dexplorer`, `deditor`, `arcadia`, `dmedia`, `dmenu`, `dtrash` |
+| `system.py` | `/proc` and `/sys`: cpu, memory, disks, mount points, network, temperatures, processes, GPU | `dtop`, `dbar`, `arcadia`, `dtrash` |
 | `git.py` | repository root, status, diff, committed text | `deditor`, `ui.py` (diff preview) |
 
 ```python
@@ -214,7 +214,7 @@ Programs call `ui.style(role)`; `online=True` puts it on the cursor line's backg
 
 `ui.Canvas.key()` also returns what a controller does, so **every program that draws through `ui` answers to one**,
 with no code of its own: d-pad / stick → arrows, `A` / Start → `Enter`, `B` → `Esc`, triggers → `PgUp` / `PgDn`.
-It needs read access to `/dev/input` (the `input` group). `frontend` reads the pads itself (more actions, button
+It needs read access to `/dev/input` (the `input` group). `arcadia` reads the pads itself (more actions, button
 mapping) through the same `input.Gamepads`.
 
 ## Standard flags (`cli.py`)
@@ -255,9 +255,9 @@ navigate. Everywhere else, the table above applies to **every** program.
 
 ## Program keys
 
-Besides the standard keys, each program has its own. `frontend` and `dtop` show theirs on the bottom border of the main window.
+Besides the standard keys, each program has its own. `arcadia` and `dtop` show theirs on the bottom border of the main window.
 
-**`frontend`** (the list window; everything is on the border: `name ─ help ─── 55 ─ 1/60`)
+**`arcadia`** (the list window; everything is on the border: `name ─ help ─── 55 ─ 1/60`)
 
 | Key | Does |
 |---|---|
@@ -271,6 +271,8 @@ Besides the standard keys, each program has its own. `frontend` and `dtop` show 
 | `o` / `O` | game options / global options |
 | `r` / `m` / `c` | reload / sound / controller |
 | `q` | quit |
+
+A file opens in the core of its extension. PlayStation discs are `.chd` files named `.ps1` or `.ps2`, after the console.
 
 A running game shows on the right of the border as `▶ 2  1/60` (games open, position). With a controller, `Home` or `Select+Start` closes the game. The help is cut with `…` when the terminal is narrow (it needs about 170 columns).
 
@@ -302,7 +304,7 @@ The output is meant to be captured (`files=$(dexplorer -i .)`): the screen is dr
 ## Vim mode (`modal.py`)
 
 One module for the normal/insert modes, so changing a key or a behavior is done in **one** place. It reads the
-navigation from `ui.NAV` (through `ui.Navigator`) and never draws anything. `dexplorer`, `dtop`, `frontend` and
+navigation from `ui.NAV` (through `ui.Navigator`) and never draws anything. `dexplorer`, `dtop`, `arcadia` and
 `deditor` all take their keys from it.
 
 ```python
@@ -329,7 +331,7 @@ event = vim.feed(c.key())                      # None while waiting for the rest
 
 - **Normal:** letters navigate and are never typed.
 - **Insert:** letters type; only the arrow keys still navigate; `Esc` goes back to normal.
-- In a list program, insert mode is the search/filter field (`dtop`, `frontend`).
+- In a list program, insert mode is the search/filter field (`dtop`, `arcadia`).
 - `python3 modal.py` runs a small demo.
 
 ## Editor config (`deditor.json`)
@@ -420,7 +422,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 | `rclone` | `ddrive` |
 | `wpctl` | the volume in `dbar` |
 | `nvidia-smi` (optional) | the GPU in `dtop` and `dbar` |
-| `mpv`, `gamescope`, `pw-play` or `paplay` | `frontend` (video, music, sounds) |
+| `mpv`, `gamescope`, `pw-play` or `paplay` | `arcadia` (video, music, sounds) |
 | read access to `/dev/input` (group `input`) | controllers |
 
 ## Where things are stored
@@ -428,9 +430,9 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 | Path | What |
 |---|---|
 | `~/.config/deditor/config.json` | `deditor` config; without it, `deditor.json` next to the program |
-| `~/.config/arcadia/config.json` | `frontend` options and the button mapping of each controller |
+| `~/.config/arcadia/config.json` | `arcadia` options and the button mapping of each controller |
 | `~/.config/arcadia/sounds/NAME.wav` | your own sounds, instead of `bin/sounds/` |
-| `~/.cache/arcadia/` | the logs of the games `frontend` ran |
+| `~/.cache/arcadia/` | the logs of the games `arcadia` ran |
 | `~/.local/share/Trash/`, `<disk>/.Trash-<uid>/` | `dtrash` (the same folders file managers use) |
 | `~/.sandbox/wine/` | the wine prefix of `dfirejail` |
 | `~/.local/bin/x` | the links `link.sh` makes |
@@ -450,7 +452,7 @@ Only Python 3 (with `curses`) is required. Everything else is needed by one prog
 - [ ] `deditor`: splits, visual mode, LSP completion / rename / references, a way back after go to definition.
 - [ ] `dtop`: AMD/Intel GPU support (today NVIDIA only, via `nvidia-smi`).
 - [ ] `deditor`: move the status message (`self.msg`) to `c.toast`, like the other programs.
-- [ ] Controllers: share the button mapping saved by `frontend` (`~/.config/arcadia/config.json`) with the other programs.
+- [ ] Controllers: share the button mapping saved by `arcadia` (`~/.config/arcadia/config.json`) with the other programs.
 - [ ] `dexplorer -i FILE`: open the folder with the file selected (today it must be a folder).
 - [ ] `lsp.py`: take the language-server client out of `deditor.py` (it only pays off if a second program uses it).
 - [ ] Decide what to do with `dbar` now that `dtop` shows the same status line.

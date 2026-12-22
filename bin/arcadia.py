@@ -47,6 +47,7 @@ MISSING = "missing"    # on the -F list but not in the library: shown faded, so 
 
 
 RULES = {
+    ".cps1": (CORE, "capcom-cps1"),
     ".cps2": (CORE, "capcom-cps2"),
     ".cps3": (CORE, "capcom-cps3"),
     ".neo": (CORE, "snk-neogeo"),
@@ -54,9 +55,13 @@ RULES = {
     ".z64": (CORE, "nintendo-64"),
     ".gba": (CORE, "nintendo-gba"),
     ".sfc": (CORE, "nintendo-super"),
+    ".nes": (CORE, "nintendo-nes"),
+    ".sms": (CORE, "sega-master-system"),
+    ".gen": (CORE, "sega-mega-drive"),
     ".nsp": (CORE, "nintendo-switch"),
     ".nup": (CORE, "nintendo-switch-2"),
-    ".chd": (CORE, "sony-ps2"),
+    ".ps1": (CORE, "sony-ps1"),
+    ".ps2": (CORE, "sony-ps2"),
     ".tar": (CORE, "sony-ps4"),
     ".cbz": (CORE, "file-cbz"),
     ".jpg": (CORE, "file-jpg"),

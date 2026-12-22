@@ -44,13 +44,24 @@
 
   "pipeline": [
     {
-      "match": "/roms/(ps2|psx)/",
+      "match": "/roms/psx/",
       "steps": [
         { "extract": true },
         { "pick": ["cue", "iso", "ccd", "img"] },
         {
           "run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"],
-          "output": "{slug}.chd"
+          "output": "{slug}.ps1"
+        }
+      ]
+    },
+    {
+      "match": "/roms/ps2/",
+      "steps": [
+        { "extract": true },
+        { "pick": ["cue", "iso", "ccd", "img"] },
+        {
+          "run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"],
+          "output": "{slug}.ps2"
         }
       ]
     }

@@ -3,7 +3,7 @@
     {"extract": true}                     unpack the archive next to it (7zz) and delete the archive
     {"pick": ["cue", "iso"]}              the biggest file of the first extension that exists becomes the current file
     {"rename": "{slug}{suffix}"}          rename the current file ({suffix} is its extension, dot included)
-    {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.chd"}
+    {"run": ["chdman", "createcd", "-i", "{input}", "-o", "{output}"], "output": "{slug}.ps2"}
                                           run a command; the output becomes the current file
 
 When the steps end with a result (a file that is not the download), everything else in the item folder is
